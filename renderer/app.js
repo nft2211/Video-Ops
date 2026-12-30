@@ -17,6 +17,8 @@ const state = {
   memory: { decisions: [] },
   aiConfig: null,
   aiModels: [],
+  loginChecking: false,
+  lastLoginCheckAt: 0,
   singleWindows: [],
   singleActiveId: null,
   singleRunning: false,
@@ -104,6 +106,18 @@ async function loadAll() {
   renderSingle();
   renderSettings();
   if (state.creativeLoaded) renderCreative();
+  const loginStatuses = state.accounts.map((a) => a.login?.checkedAt ? new Date(a.login.checkedAt).getTime() : 0);
+  const stale = !loginStatuses.length || loginStatuses.some((t) => !t || Date.now() - t > 5 * 60 * 1000);
+  if (state.accounts.length && stale) setTimeout(() => refreshLoginStatus(false).catch(() => {}), 500);
+}
+
+function loginBadge(a) {
+  const time = a.login?.checkedAt ? new Date(a.login.checkedAt).toLocaleString('zh-CN', { hour12: false }) : '';
+  if (a.login && a.login.ok === true) return { cls: 'ready', text: '登录正常', title: `最近检测：${time}${a.login.reason ? ' · ' + a.login.reason : ''}` };
+  if (a.login && a.login.ok === false) return { cls: 'expired', text: '登录已过期', title: `最近检测：${time}${a.login.reason ? ' · ' + a.login.reason : ''}` };
+  if (state.loginChecking) return { cls: 'wait', text: '检测中…', title: '正在检测登录状态' };
+  if (a.hasSession) return { cls: 'wait', text: '待检测', title: '已保存登录记录，点击「检测登录」确认登录是否有效' };
+  return { cls: 'wait', text: '待登录', title: '尚未登录，请点击「打开登录」扫码登录' };
 }
 
 function renderSettings() {
@@ -323,7 +337,7 @@ function renderPicker() {
       <input type="checkbox" value="${a.id}" ${state.selected.has(a.id) ? 'checked' : ''} />
       <span class="picker-name">${escapeHtml(a.name)}</span>
       <span class="tag">${escapeHtml(a.platformName)}</span>
-      <span class="picker-meta">${a.hasSession ? '已登录' : '待登录'}</span>
+      ${(() => { const b = loginBadge(a); return `<span class="picker-meta ${b.cls}" title="${escapeHtml(b.title)}">${b.text}</span>`; })()}
     </label>`).join('');
     box.querySelectorAll('input[type="checkbox"]').forEach((cb) => cb.onchange = () => {
       cb.checked ? state.selected.add(cb.value) : state.selected.delete(cb.value);
@@ -344,12 +358,15 @@ function renderAccounts() {
     box.innerHTML = '<div class="panel empty">还没有添加账号。选择平台、填写昵称后点「添加账号」，再点「打开登录」扫码一次即可。</div>';
     return;
   }
-  box.innerHTML = state.accounts.map((a) => `<div class="account-card">
+  box.innerHTML = state.accounts.map((a) => {
+    const badge = loginBadge(a);
+    return `<div class="account-card">
     <div class="account-card-head">
       <div class="account-card-name">${escapeHtml(a.name)}</div>
-      <span class="status ${a.hasSession ? 'ready' : 'wait'}">${a.hasSession ? '已保存登录态' : '待登录'}</span>
+      <span class="status ${badge.cls}" title="${escapeHtml(badge.title)}">${badge.text}</span>
     </div>
     <div class="account-card-meta">${escapeHtml(a.platformName)}${a.niche ? ' · 领域：' + escapeHtml(a.niche) : ' · 未设置内容领域'}${a.note ? ' · ' + escapeHtml(a.note) : ''}</div>
+    <div class="account-card-meta hint">${escapeHtml(badge.title)}</div>
     <div class="account-actions">
       <button class="mini-btn" data-act="status" data-id="${a.id}">检测登录</button>
       <button class="mini-btn" data-act="niche" data-id="${a.id}">设置领域</button>
@@ -358,14 +375,14 @@ function renderAccounts() {
       <button class="mini-btn" data-act="inspect" data-id="${a.id}">页面元素诊断</button>
       <button class="mini-btn danger" data-act="remove" data-id="${a.id}">删除</button>
     </div>
-  </div>`).join('');
+  </div>`;
+  }).join('');
 
   box.querySelectorAll('[data-act]').forEach((btn) => btn.onclick = async () => {
     const { act, id } = btn.dataset;
     try {
       if (act === 'status') {
-        await refreshLoginStatus();
-        toast('已重新检测各账号登录状态');
+        await refreshLoginStatus(true, id);
       } else if (act === 'niche') {
         const acc = state.accounts.find((x) => x.id === id);
         const niche = prompt('输入该账号的内容领域（逗号分隔，用于创意中心匹配热点）', acc?.niche || '');
@@ -375,7 +392,7 @@ function renderAccounts() {
         await loadAll();
       } else if (act === 'login') {
         await bridge.accountsOpen(id, 'login');
-        toast('已打开独立登录窗口，登录完成后可点「关闭窗口」');
+        toast('已打开可见登录窗口，请扫码登录；登录完成后点「检测登录」或切回本窗口自动检测');
       } else if (act === 'close') {
         await bridge.accountsClose(id);
         toast('已关闭该账号浏览器窗口');
@@ -797,7 +814,7 @@ function renderSingle() {
       <input type="checkbox" value="${a.id}" ${win.accountIds.includes(a.id) ? 'checked' : ''} />
       <span class="picker-name">${escapeHtml(a.name)}</span>
       <span class="tag">${escapeHtml(a.platformName)}</span>
-      <span class="picker-meta">${a.hasSession ? '已登录' : '待登录'}</span>
+      ${(() => { const b = loginBadge(a); return `<span class="picker-meta ${b.cls}" title="${escapeHtml(b.title)}">${b.text}</span>`; })()}
     </label>`).join('');
     picker.querySelectorAll('input[type="checkbox"]').forEach((cb) => cb.onchange = () => {
       if (cb.checked) {
@@ -1174,17 +1191,49 @@ function bindEvents() {
   });
 
   window.addEventListener('resize', () => { if ($('view-dashboard').classList.contains('active')) drawTrend(); });
-  window.addEventListener('focus', () => { refreshLoginStatus().catch(() => {}); });
+  window.addEventListener('focus', () => { refreshLoginStatus(false).catch(() => {}); });
 }
 
-async function refreshLoginStatus() {
-  const status = await bridge.accountsStatus();
-  let changed = false;
-  for (const acc of state.accounts) {
-    const next = Boolean(status[acc.id]);
-    if (acc.hasSession !== next) { acc.hasSession = next; changed = true; }
+async function refreshLoginStatus(manual = false, onlyId = null) {
+  if (!manual && Date.now() - state.lastLoginCheckAt < 8000) return;
+  if (state.loginChecking) {
+    if (manual) toast('正在检测登录状态，请稍候…');
+    return;
   }
-  if (changed) { renderAccounts(); renderPicker(); }
+  if (!state.accounts.length) {
+    if (manual) toast('还没有账号可检测');
+    return;
+  }
+  state.lastLoginCheckAt = Date.now();
+  state.loginChecking = true;
+  renderAccounts();
+  renderPicker();
+  renderSingle();
+  try {
+    const res = await bridge.accountsCheck(onlyId || undefined);
+    for (const acc of state.accounts) {
+      if (res && res[acc.id]) acc.login = res[acc.id];
+    }
+    const expired = state.accounts.filter((a) => a.login && a.login.ok === false);
+    if (manual) {
+      if (onlyId) {
+        const target = state.accounts.find((a) => a.id === onlyId);
+        const ok = target?.login?.ok;
+        toast(ok ? `「${target.name}」登录状态正常` : `「${target?.name || '账号'}」登录已失效：${target?.login?.reason || '请重新扫码登录'}`);
+      } else {
+        toast(expired.length ? `检测完成：${expired.length} 个账号登录已过期，请点「打开登录」重新扫码` : '检测完成：全部账号登录正常');
+      }
+    } else if (expired.length) {
+      toast(`检测到 ${expired.length} 个账号登录已过期，请到「账号管理」点「打开登录」重新扫码`);
+    }
+  } catch (e) {
+    if (manual) toast(`检测失败：${e.message}`);
+  } finally {
+    state.loginChecking = false;
+    renderAccounts();
+    renderPicker();
+    renderSingle();
+  }
 }
 
 bindEvents();

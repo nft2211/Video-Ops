@@ -4,6 +4,7 @@ const fs = require('fs');
 const store = require('./store');
 const browser = require('./browser');
 const { adapters, byId } = require('./platforms');
+const common = require('./platforms/common');
 const { fetchPublicHotLists, SOURCES } = require('./sources/publicHot');
 const { buildIdea, rankAndSuggest } = require('./ideas');
 const { listExperts, recommendExperts } = require('./experts');
@@ -109,6 +110,7 @@ async function performPublish(video, accounts, onEvent) {
           finishedAt: new Date().toISOString(),
         };
         store.log(`[publish] OK ${job.id} ${account.name}: ${result.note || ''}`);
+        try { store.setAccountLoginState(account.id, { ok: true, reason: '登录有效' }); } catch (_) {}
         return okItem;
       } catch (err) {
         let shot = null;
@@ -120,6 +122,9 @@ async function performPublish(video, accounts, onEvent) {
           try { await browser.closeContext(account.id); } catch (_) {}
         }
         store.log(`[publish] FAIL ${job.id} ${account.name}: ${err.message}`);
+        if (err.code === 'NEED_LOGIN' || /未登录或登录已过期|请先登录/.test(err.message || '')) {
+          try { store.setAccountLoginState(account.id, { ok: false, reason: '登录已过期，需要重新扫码登录' }); } catch (_) {}
+        }
         return {
           accountId: account.id,
           accountName: account.name,
@@ -200,6 +205,36 @@ async function fetchProviderModels(endpoint, apiKey) {
   return chat.length ? chat : ids;
 }
 
+async function checkAccountLogin(account) {
+  const adapter = byId[account.platform];
+  if (!adapter) return { ok: false, reason: '不支持的平台' };
+  const active = browser.getActiveContextInfo(account.id);
+  let created = false;
+  try {
+    if (active && !active.headless) {
+      // 可见窗口可能正在扫码登录，不跳转页面，只读取当前页面判断
+      const page = active.context.pages()[0] || (await active.context.newPage());
+      const inLogin = await common.isLoginPage(page);
+      return { ok: !inLogin, reason: inLogin ? '当前停留在登录页面，尚未登录' : '登录有效' };
+    }
+    let context = active ? active.context : null;
+    if (!context) {
+      context = await browser.openContext(account, { headless: true });
+      created = true;
+    }
+    const page = context.pages()[0] || (await context.newPage());
+    await page.goto(adapter.dataUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await page.waitForTimeout(3000);
+    const inLogin = await common.isLoginPage(page);
+    return inLogin ? { ok: false, reason: '登录已过期，需要重新扫码登录' } : { ok: true, reason: '登录有效' };
+  } catch (err) {
+    const msg = String(err?.message || err || '').split('\n')[0].slice(0, 150);
+    return { ok: false, reason: `检测失败：${msg}` };
+  } finally {
+    if (created) { try { await browser.closeContext(account.id); } catch (_) {} }
+  }
+}
+
 function registerIpc() {
   ipcMain.handle('app:info', () => ({
     name: 'Video Ops',
@@ -215,11 +250,24 @@ function registerIpc() {
   }));
 
   ipcMain.handle('accounts:list', () => {
+    const loginMap = store.getLoginState();
     return store.getAccounts().map((a) => ({
       ...a,
       platformName: byId[a.platform]?.name || a.platform,
       hasSession: store.hasProfileSession(a.id),
+      login: loginMap[a.id] || null,
     }));
+  });
+
+  ipcMain.handle('accounts:check', async (_, { id } = {}) => {
+    const accounts = store.getAccounts().filter((a) => !id || a.id === id);
+    const result = {};
+    for (const account of accounts) {
+      const status = await checkAccountLogin(account);
+      result[account.id] = store.setAccountLoginState(account.id, status);
+      store.log(`[login] ${account.name}: ${status.ok ? '登录有效' : '登录失效'}${status.reason ? '（' + status.reason + '）' : ''}`);
+    }
+    return result;
   });
 
   ipcMain.handle('accounts:status', async () => {
@@ -263,6 +311,7 @@ function registerIpc() {
     store.saveAccounts(accounts);
     const dir = path.join(store.getDataDir(), 'profiles', id);
     if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+    store.removeAccountLoginState(id);
     store.log(`[account] 删除账号 ${id}`);
     return { ok: true };
   });
@@ -273,7 +322,8 @@ function registerIpc() {
     const adapter = byId[account.platform];
     if (!adapter) throw new Error('平台适配器不存在');
     const url = target === 'upload' ? adapter.uploadUrl : target === 'data' ? adapter.dataUrl : adapter.loginUrl;
-    const context = await browser.openContext(account);
+    // 打开登录必须弹出可见窗口，不受「后台静默上传」影响，否则用户看不到扫码页面
+    const context = await browser.openContext(account, { headless: false });
     const page = context.pages()[0] || (await context.newPage());
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
     store.log(`[account] 打开 ${account.name} -> ${url}`);
@@ -381,11 +431,27 @@ function registerIpc() {
         const adapter = byId[account.platform];
         const context = await browser.openContext(account);
         const values = await adapter.scrapeMetrics(context);
-        today.accounts[account.id] = { ...values, updatedAt: new Date().toISOString(), source: 'auto' };
-        store.log(`[metrics] OK ${account.name}: ${JSON.stringify(values)}`);
-        notify('metrics:progress', { accountId: account.id, status: 'success', values });
+        const clean = {};
+        for (const key of ['followers', 'totalPlays', 'likes', 'works']) {
+          if (typeof values?.[key] === 'number' && Number.isFinite(values[key])) clean[key] = values[key];
+        }
+        if (!Object.keys(clean).length) {
+          const msg = '未能从页面识别到有效的粉丝/播放数据，请打开后台确认或点「手动录入」';
+          today.accounts[account.id] = { error: msg, updatedAt: new Date().toISOString(), source: 'auto' };
+          store.setAccountLoginState(account.id, { ok: true, reason: '登录有效（页面未识别到指标）' });
+          store.log(`[metrics] EMPTY ${account.name}: ${msg}`);
+          notify('metrics:progress', { accountId: account.id, status: 'failed', message: msg });
+        } else {
+          today.accounts[account.id] = { ...clean, updatedAt: new Date().toISOString(), source: 'auto' };
+          store.setAccountLoginState(account.id, { ok: true, reason: '登录有效' });
+          store.log(`[metrics] OK ${account.name}: ${JSON.stringify(clean)}`);
+          notify('metrics:progress', { accountId: account.id, status: 'success', values: clean });
+        }
       } catch (err) {
         today.accounts[account.id] = { error: err.message, updatedAt: new Date().toISOString(), source: 'auto' };
+        if (err.code === 'NEED_LOGIN' || /未登录或登录已过期|请先登录/.test(err.message || '')) {
+          store.setAccountLoginState(account.id, { ok: false, reason: '登录已过期，需要重新扫码登录' });
+        }
         store.log(`[metrics] FAIL ${account.name}: ${err.message}`);
         notify('metrics:progress', { accountId: account.id, status: 'failed', message: err.message });
       }

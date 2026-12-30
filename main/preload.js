@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('api', {
   appInfo: () => ipcRenderer.invoke('app:info'),
   accountsList: () => ipcRenderer.invoke('accounts:list'),
   accountsStatus: () => ipcRenderer.invoke('accounts:status'),
+  accountsCheck: (id) => ipcRenderer.invoke('accounts:check', { id }),
   accountsAdd: (data) => ipcRenderer.invoke('accounts:add', data),
   accountsUpdate: (id, niche) => ipcRenderer.invoke('accounts:update', { id, niche }),
   accountsRemove: (id) => ipcRenderer.invoke('accounts:remove', { id }),

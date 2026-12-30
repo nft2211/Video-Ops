@@ -163,6 +163,30 @@ function hasProfileSession(accountId) {
   return candidates.some((p) => fs.existsSync(p) && fs.statSync(p).size > 0);
 }
 
+function getLoginState() {
+  const data = readJSON('login-state.json', {});
+  return data && typeof data === 'object' ? data : {};
+}
+
+function setAccountLoginState(accountId, status = {}) {
+  const state = getLoginState();
+  state[accountId] = {
+    ok: Boolean(status.ok),
+    reason: String(status.reason || '').slice(0, 200),
+    checkedAt: new Date().toISOString(),
+  };
+  writeJSON('login-state.json', state);
+  return state[accountId];
+}
+
+function removeAccountLoginState(accountId) {
+  const state = getLoginState();
+  if (state[accountId] !== undefined) {
+    delete state[accountId];
+    writeJSON('login-state.json', state);
+  }
+}
+
 function log(line) {
   const day = new Date().toISOString().slice(0, 10);
   const target = path.join(getDataDir(), 'logs', `${day}.log`);
@@ -193,6 +217,9 @@ module.exports = {
   saveMemory,
   getAiConfig,
   saveAiConfig,
+  getLoginState,
+  setAccountLoginState,
+  removeAccountLoginState,
   profileDir,
   hasProfileSession,
   log,

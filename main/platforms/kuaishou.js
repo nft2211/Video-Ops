@@ -63,10 +63,10 @@ module.exports = {
     const page = await c.openPage(context, this.dataUrl);
     await c.ensureLogin(page, '快手');
     return c.extractMetrics(page, {
-      followers: ['粉丝'],
-      totalPlays: ['播放', '观看'],
-      likes: ['获赞', '喜欢'],
-      works: ['作品'],
+      followers: ['粉丝数', '总粉丝', '粉丝'],
+      totalPlays: ['作品播放量', '总播放量', '播放量', '总播放', '播放'],
+      likes: ['获赞数', '总获赞', '获赞', '喜欢'],
+      works: ['作品总数', '作品数', '发布作品', '作品'],
     });
   },
 };

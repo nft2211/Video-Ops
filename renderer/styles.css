@@ -115,6 +115,9 @@ textarea { resize: vertical; }
 .status { font-size: 11px; padding: 3px 9px; border-radius: 20px; }
 .status.ready { background: rgba(61,220,151,.14); color: var(--success); }
 .status.wait { background: rgba(255,200,87,.14); color: var(--warn); }
+.status.expired { background: rgba(255,107,107,.14); color: var(--danger); }
+.picker-meta.ready { color: var(--success); }
+.picker-meta.expired { color: var(--danger); }
 .account-card-meta { color: var(--muted); font-size: 12px; margin-bottom: 14px; }
 .account-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 

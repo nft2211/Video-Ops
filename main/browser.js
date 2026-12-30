@@ -6,6 +6,7 @@ const store = require('./store');
 const activeContexts = new Map();
 const pendingLaunches = new Map();
 const closedContexts = new WeakSet();
+const contextMeta = new WeakMap();
 
 function findChrome() {
   const configured = store.readJSON('settings.json', {}).chromePath;
@@ -29,12 +30,25 @@ async function openContext(account, options = {}) {
     throw new Error('未找到本机 Chrome/Edge，请在「设置」中指定浏览器可执行文件路径');
   }
   const existing = activeContexts.get(account.id);
-  if (existing && !closedContexts.has(existing)) return existing;
+  const wantHeadless = options.headless !== undefined ? Boolean(options.headless) : null;
+  if (existing && !closedContexts.has(existing)) {
+    const meta = contextMeta.get(existing);
+    // 后台静默模式下打开的是无窗口浏览器；需要弹出可见窗口（例如扫码登录）时先关闭后台实例再重新打开
+    if (wantHeadless === false && meta && meta.headless) {
+      await closeContext(account.id);
+    } else {
+      return existing;
+    }
+  }
   activeContexts.delete(account.id);
-  if (pendingLaunches.has(account.id)) return pendingLaunches.get(account.id);
+  if (pendingLaunches.has(account.id)) {
+    const pending = await pendingLaunches.get(account.id);
+    if (!(wantHeadless === false && contextMeta.get(pending)?.headless)) return pending;
+    await closeContext(account.id);
+  }
 
   const settings = store.readJSON('settings.json', {});
-  const silent = options.headless !== undefined ? Boolean(options.headless) : Boolean(settings.silentPublish);
+  const silent = wantHeadless !== null ? wantHeadless : Boolean(settings.silentPublish);
   const userDataDir = store.profileDir(account.id);
   const launch = (async () => {
     let lastErr = null;
@@ -51,6 +65,7 @@ async function openContext(account, options = {}) {
           closedContexts.add(context);
           if (activeContexts.get(account.id) === context) activeContexts.delete(account.id);
         });
+        contextMeta.set(context, { headless: silent });
         activeContexts.set(account.id, context);
         store.log(`[browser] 打开账号 ${account.name} (${account.platform}) 独立浏览器配置（${silent ? '后台静默' : '可见窗口'}）`);
         return context;
@@ -64,6 +79,12 @@ async function openContext(account, options = {}) {
   })().finally(() => pendingLaunches.delete(account.id));
   pendingLaunches.set(account.id, launch);
   return launch;
+}
+
+function getActiveContextInfo(accountId) {
+  const context = activeContexts.get(accountId);
+  if (!context || closedContexts.has(context)) return null;
+  return { context, headless: Boolean(contextMeta.get(context)?.headless) };
 }
 
 async function hasLiveCookies(accountId) {
@@ -226,6 +247,7 @@ async function inspectSelectors(account) {
 module.exports = {
   findChrome,
   openContext,
+  getActiveContextInfo,
   hasLiveCookies,
   closeContext,
   closeAll,

@@ -78,10 +78,10 @@ module.exports = {
     const page = await c.openPage(context, this.dataUrl);
     await c.ensureLogin(page, '抖音');
     return c.extractMetrics(page, {
-      followers: ['粉丝数', '总粉丝', '新增粉丝'],
-      totalPlays: ['播放量', '作品播放', '总播放'],
-      likes: ['获赞', '点赞'],
-      works: ['作品数', '发布作品'],
+      followers: ['总粉丝数', '粉丝数', '总粉丝', '粉丝'],
+      totalPlays: ['作品播放量', '总播放量', '播放量', '总播放', '播放'],
+      likes: ['获赞数', '总获赞', '获赞', '点赞量', '点赞'],
+      works: ['作品总数', '作品数', '发布作品', '作品'],
     });
   },
 };
