@@ -1,0 +1,253 @@
+const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const store = require('./store');
+const browser = require('./browser');
+const { adapters, byId } = require('./platforms');
+
+let mainWindow = null;
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1360,
+    height: 880,
+    minWidth: 1080,
+    minHeight: 700,
+    title: '短视频运营助手',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+}
+
+app.whenReady().then(() => {
+  store.init(app);
+  registerIpc();
+  createWindow();
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('before-quit', async () => {
+  await browser.closeAll();
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
+
+function notify(channel, payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel, payload);
+  }
+}
+
+function registerIpc() {
+  ipcMain.handle('app:info', () => ({
+    version: app.getVersion(),
+    dataDir: store.getDataDir(),
+    chromePath: browser.findChrome(),
+    platforms: adapters.map((a) => ({ id: a.id, name: a.name, loginUrl: a.loginUrl })),
+  }));
+
+  ipcMain.handle('accounts:list', () => {
+    return store.getAccounts().map((a) => ({
+      ...a,
+      platformName: byId[a.platform]?.name || a.platform,
+      hasSession: store.hasProfileSession(a.id),
+    }));
+  });
+
+  ipcMain.handle('accounts:add', (_, input) => {
+    if (!byId[input.platform]) throw new Error('不支持的平台');
+    const accounts = store.getAccounts();
+    const account = {
+      id: store.newId('acc'),
+      platform: input.platform,
+      name: String(input.name || '').trim() || byId[input.platform].name,
+      note: String(input.note || '').trim(),
+      createdAt: new Date().toISOString(),
+    };
+    accounts.push(account);
+    store.saveAccounts(accounts);
+    store.profileDir(account.id);
+    store.log(`[account] 新增账号 ${account.name} (${account.platform})`);
+    return account;
+  });
+
+  ipcMain.handle('accounts:remove', async (_, { id }) => {
+    await browser.closeContext(id);
+    const accounts = store.getAccounts().filter((a) => a.id !== id);
+    store.saveAccounts(accounts);
+    const dir = path.join(store.getDataDir(), 'profiles', id);
+    if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+    store.log(`[account] 删除账号 ${id}`);
+    return { ok: true };
+  });
+
+  ipcMain.handle('accounts:open', async (_, { id, target = 'login' }) => {
+    const account = store.getAccounts().find((a) => a.id === id);
+    if (!account) throw new Error('账号不存在');
+    const adapter = byId[account.platform];
+    if (!adapter) throw new Error('平台适配器不存在');
+    const url = target === 'upload' ? adapter.uploadUrl : target === 'data' ? adapter.dataUrl : adapter.loginUrl;
+    const context = await browser.openContext(account);
+    const page = context.pages()[0] || (await context.newPage());
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
+    store.log(`[account] 打开 ${account.name} -> ${url}`);
+    return { url, hasSession: store.hasProfileSession(account.id) };
+  });
+
+  ipcMain.handle('accounts:inspect', async (_, { id }) => {
+    const account = store.getAccounts().find((a) => a.id === id);
+    if (!account) throw new Error('账号不存在');
+    return browser.inspectSelectors(account);
+  });
+
+  ipcMain.handle('accounts:close', async (_, { id }) => {
+    await browser.closeContext(id);
+    return { ok: true };
+  });
+
+  ipcMain.handle('dialog:video', async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: '选择要分发的视频',
+      properties: ['openFile'],
+      filters: [{ name: '视频文件', extensions: ['mp4', 'mov', 'mkv', 'webm', 'avi'] }],
+    });
+    return result.canceled ? null : result.filePaths[0];
+  });
+
+  ipcMain.handle('publish:run', async (_, { accountIds, payload }) => {
+    if (!accountIds?.length) throw new Error('请至少选择一个要分发的账号');
+    if (!payload?.filePath || !fs.existsSync(payload.filePath)) throw new Error('视频文件不存在');
+    const accounts = store.getAccounts().filter((a) => accountIds.includes(a.id));
+    if (!accounts.length) throw new Error('所选账号不存在');
+
+    const job = {
+      id: store.newId('job'),
+      startedAt: new Date().toISOString(),
+      video: {
+        path: payload.filePath,
+        name: path.basename(payload.filePath),
+        title: payload.title || path.basename(payload.filePath, path.extname(payload.filePath)),
+        description: payload.description || '',
+        tags: payload.tags || [],
+        visibility: payload.visibility || 'public',
+      },
+      results: [],
+    };
+
+    for (const account of accounts) {
+      notify('publish:progress', { jobId: job.id, accountId: account.id, status: 'running', message: `正在打开发布页…` });
+      try {
+        const adapter = byId[account.platform];
+        const context = await browser.openContext(account);
+        const result = await adapter.publish(context, job.video);
+        const item = {
+          accountId: account.id,
+          accountName: account.name,
+          platform: account.platform,
+          status: 'success',
+          message: result.note || '已执行发布流程',
+          url: result.url,
+          finishedAt: new Date().toISOString(),
+        };
+        job.results.push(item);
+        store.log(`[publish] OK ${job.id} ${account.name}: ${result.note || ''}`);
+        notify('publish:progress', { jobId: job.id, result: item });
+      } catch (err) {
+        let shot = null;
+        try {
+          const ctx = await browser.openContext(account);
+          shot = await browser.screenshot(ctx.pages()[0], account.platform);
+        } catch (_) {}
+        const item = {
+          accountId: account.id,
+          accountName: account.name,
+          platform: account.platform,
+          status: 'failed',
+          message: err.message,
+          screenshot: shot,
+          finishedAt: new Date().toISOString(),
+        };
+        job.results.push(item);
+        store.log(`[publish] FAIL ${job.id} ${account.name}: ${err.message}`);
+        notify('publish:progress', { jobId: job.id, result: item });
+      }
+    }
+
+    job.finishedAt = new Date().toISOString();
+    const jobs = store.getJobs();
+    jobs.unshift(job);
+    store.saveJobs(jobs.slice(0, 200));
+    notify('publish:done', job);
+    return job;
+  });
+
+  ipcMain.handle('jobs:list', () => store.getJobs());
+
+  ipcMain.handle('metrics:refresh', async (_, { accountIds } = {}) => {
+    const accounts = store.getAccounts().filter((a) => !accountIds || accountIds.includes(a.id));
+    const date = new Date().toISOString().slice(0, 10);
+    const snapshots = store.getMetrics();
+    let today = snapshots.find((s) => s.date === date);
+    if (!today) {
+      today = { date, accounts: {} };
+      snapshots.push(today);
+    }
+
+    for (const account of accounts) {
+      notify('metrics:progress', { accountId: account.id, status: 'running' });
+      try {
+        const adapter = byId[account.platform];
+        const context = await browser.openContext(account);
+        const values = await adapter.scrapeMetrics(context);
+        today.accounts[account.id] = { ...values, updatedAt: new Date().toISOString(), source: 'auto' };
+        store.log(`[metrics] OK ${account.name}: ${JSON.stringify(values)}`);
+        notify('metrics:progress', { accountId: account.id, status: 'success', values });
+      } catch (err) {
+        today.accounts[account.id] = { error: err.message, updatedAt: new Date().toISOString(), source: 'auto' };
+        store.log(`[metrics] FAIL ${account.name}: ${err.message}`);
+        notify('metrics:progress', { accountId: account.id, status: 'failed', message: err.message });
+      }
+      store.saveMetrics(snapshots);
+    }
+    return snapshots;
+  });
+
+  ipcMain.handle('metrics:set', (_, { accountId, values }) => {
+    const date = new Date().toISOString().slice(0, 10);
+    const snapshots = store.getMetrics();
+    let today = snapshots.find((s) => s.date === date);
+    if (!today) {
+      today = { date, accounts: {} };
+      snapshots.push(today);
+    }
+    today.accounts[accountId] = {
+      followers: Number(values.followers) || 0,
+      totalPlays: Number(values.totalPlays) || 0,
+      likes: Number(values.likes) || 0,
+      works: Number(values.works) || 0,
+      updatedAt: new Date().toISOString(),
+      source: 'manual',
+    };
+    store.saveMetrics(snapshots);
+    return snapshots;
+  });
+
+  ipcMain.handle('metrics:list', () => store.getMetrics());
+
+  ipcMain.handle('logs:open', () => shell.openPath(store.getDataDir()));
+  ipcMain.handle('settings:set', (_, { chromePath }) => {
+    const settings = store.readJSON('settings.json', {});
+    settings.chromePath = chromePath;
+    store.writeJSON('settings.json', settings);
+    return { chromePath: browser.findChrome() };
+  });
+}

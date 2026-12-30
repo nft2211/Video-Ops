@@ -1,0 +1,107 @@
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+let dataDir = null;
+
+function init(app) {
+  const base = process.env.SVO_DATA_DIR || path.join(app.getPath('userData'), 'studio-data');
+  dataDir = base;
+  for (const dir of [dataDir, path.join(dataDir, 'profiles'), path.join(dataDir, 'logs')]) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  return dataDir;
+}
+
+function getDataDir() {
+  if (!dataDir) throw new Error('store.init() 尚未调用');
+  return dataDir;
+}
+
+function file(name) {
+  return path.join(getDataDir(), name);
+}
+
+function readJSON(name, fallback) {
+  try {
+    const raw = fs.readFileSync(file(name), 'utf8');
+    return JSON.parse(raw);
+  } catch (err) {
+    if (err.code === 'ENOENT') return fallback;
+    throw err;
+  }
+}
+
+function writeJSON(name, value) {
+  const target = file(name);
+  const tmp = `${target}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(value, null, 2), 'utf8');
+  fs.renameSync(tmp, target);
+}
+
+function newId(prefix = 'id') {
+  return `${prefix}_${crypto.randomBytes(6).toString('hex')}`;
+}
+
+function getAccounts() {
+  return readJSON('accounts.json', []);
+}
+
+function saveAccounts(accounts) {
+  writeJSON('accounts.json', accounts);
+}
+
+function getMetrics() {
+  return readJSON('metrics.json', []);
+}
+
+function saveMetrics(snapshots) {
+  writeJSON('metrics.json', snapshots);
+}
+
+function getJobs() {
+  return readJSON('jobs.json', []);
+}
+
+function saveJobs(jobs) {
+  writeJSON('jobs.json', jobs);
+}
+
+function profileDir(accountId) {
+  const dir = path.join(getDataDir(), 'profiles', accountId);
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function hasProfileSession(accountId) {
+  const dir = path.join(getDataDir(), 'profiles', accountId);
+  if (!fs.existsSync(dir)) return false;
+  const cookies = path.join(dir, 'Default', 'Cookies');
+  return fs.existsSync(cookies) && fs.statSync(cookies).size > 0;
+}
+
+function log(line) {
+  const day = new Date().toISOString().slice(0, 10);
+  const target = path.join(getDataDir(), 'logs', `${day}.log`);
+  const entry = `[${new Date().toLocaleTimeString('zh-CN', { hour12: false })}] ${line}\n`;
+  fs.appendFileSync(target, entry, 'utf8');
+  return entry.trim();
+}
+
+module.exports = {
+  init,
+  getDataDir,
+  file,
+  readJSON,
+  writeJSON,
+  newId,
+  getAccounts,
+  saveAccounts,
+  getMetrics,
+  saveMetrics,
+  getJobs,
+  saveJobs,
+  profileDir,
+  hasProfileSession,
+  log,
+};
