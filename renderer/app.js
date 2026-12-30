@@ -77,6 +77,7 @@ async function loadAll() {
     bridge.assistantExperts(), bridge.memoryList(), bridge.aiConfigGet(),
   ]);
   state.info = info;
+  syncSilentUI();
   state.accounts = accounts;
   state.metrics = metrics.sort((a, b) => a.date.localeCompare(b.date));
   state.jobs = jobs;
@@ -544,6 +545,12 @@ async function askQuestion(question) {
   }
 }
 
+function syncSilentUI() {
+  const checked = Boolean(state.info?.silentPublish);
+  if ($('single-silent')) $('single-silent').checked = checked;
+  if ($('distribute-silent')) $('distribute-silent').checked = checked;
+}
+
 function newSingleWindow(index) {
   return {
     id: `win_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -674,6 +681,7 @@ function renderSingle() {
     });
   }
   updateSingleCount(win);
+  syncSilentUI();
   setSingleBusy(state.singleRunning);
 }
 
@@ -924,6 +932,21 @@ function bindEvents() {
       toast('已清除 API Key，恢复纯本地分析');
     } catch (e) { toast(e.message); }
   };
+
+  const onSilentChange = async (e) => {
+    const checked = e.target.checked;
+    try {
+      const res = await bridge.setSilentPublish(checked);
+      state.info.silentPublish = res.silentPublish;
+      syncSilentUI();
+      toast(res.silentPublish ? '已开启后台静默上传：不再弹出浏览器窗口' : '已关闭后台静默上传：发布时会显示浏览器窗口，便于人工确认');
+    } catch (err) {
+      e.target.checked = !checked;
+      toast(err.message);
+    }
+  };
+  $('single-silent').onchange = onSilentChange;
+  $('distribute-silent').onchange = onSilentChange;
 
   $('btn-single-add').onclick = () => {
     const win = newSingleWindow(state.singleWindows.length + 1);

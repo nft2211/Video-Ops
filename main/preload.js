@@ -31,5 +31,6 @@ contextBridge.exposeInMainWorld('api', {
   openExternal: (url) => ipcRenderer.invoke('open:external', { url }),
   openDataDir: () => ipcRenderer.invoke('logs:open'),
   setChromePath: (chromePath) => ipcRenderer.invoke('settings:set', { chromePath }),
+  setSilentPublish: (silentPublish) => ipcRenderer.invoke('settings:silent', { silentPublish }),
   on: (channel, cb) => ipcRenderer.on(channel, (_, payload) => cb(payload)),
 });

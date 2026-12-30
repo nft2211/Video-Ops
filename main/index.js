@@ -115,6 +115,9 @@ async function performPublish(video, accounts, onEvent) {
           const ctx = await browser.openContext(account);
           shot = await browser.screenshot(ctx.pages()[0], account.platform);
         } catch (_) {}
+        if (store.readJSON('settings.json', {}).silentPublish) {
+          try { await browser.closeContext(account.id); } catch (_) {}
+        }
         store.log(`[publish] FAIL ${job.id} ${account.name}: ${err.message}`);
         return {
           accountId: account.id,
@@ -143,6 +146,7 @@ function registerIpc() {
     platforms: adapters.map((a) => ({ id: a.id, name: a.name, loginUrl: a.loginUrl })),
     experts: listExperts(),
     aiConfigured: Boolean(store.getAiConfig().apiKey && store.getAiConfig().endpoint && store.getAiConfig().model),
+    silentPublish: Boolean(store.readJSON('settings.json', {}).silentPublish),
   }));
 
   ipcMain.handle('accounts:list', () => {
@@ -384,6 +388,14 @@ function registerIpc() {
     settings.chromePath = chromePath;
     store.writeJSON('settings.json', settings);
     return { chromePath: browser.findChrome() };
+  });
+
+  ipcMain.handle('settings:silent', (_, { silentPublish } = {}) => {
+    const settings = store.readJSON('settings.json', {});
+    settings.silentPublish = Boolean(silentPublish);
+    store.writeJSON('settings.json', settings);
+    store.log(`[settings] 发布模式：${settings.silentPublish ? '后台静默（不弹出浏览器窗口）' : '可见窗口'}`);
+    return { silentPublish: settings.silentPublish };
   });
 
   function assistantContext(expertId) {

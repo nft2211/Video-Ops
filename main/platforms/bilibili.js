@@ -10,9 +10,9 @@ module.exports = {
   async publish(context, payload) {
     const page = await c.openPage(context, this.uploadUrl);
     await c.ensureLogin(page, '哔哩哔哩');
-    await c.waitForAny(page, ['input[type="file"]', 'text=上传视频'], 12000);
+    await c.waitForAny(page, ['input[type="file"]', 'text=上传视频', 'text=点击上传'], 15000).catch(() => {});
     await c.tryUpload(page, ['input[type="file"]'], payload.filePath);
-    await page.waitForTimeout(2500);
+    await c.waitForEditor(page, ['#video-title', 'input[placeholder*="标题"]', '[data-placeholder*="简介"]', 'textarea[placeholder*="简介"]'], 90000);
     await c.tryFill(page, ['#video-title', 'input[placeholder*="标题"]'], payload.title, true);
     await c.tryFill(page, ['[data-placeholder*="简介"]', 'textarea[placeholder*="简介"]', '.ql-editor'], c.buildDescription(payload));
     if (payload.visibility === 'private') {

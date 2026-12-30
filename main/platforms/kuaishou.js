@@ -10,9 +10,9 @@ module.exports = {
   async publish(context, payload) {
     const page = await c.openPage(context, this.uploadUrl);
     await c.ensureLogin(page, '快手');
-    await c.waitForAny(page, ['input[type="file"]', 'text=上传视频'], 12000);
+    await c.waitForAny(page, ['input[type="file"]', 'text=上传视频', 'text=点击上传'], 15000).catch(() => {});
     await c.tryUpload(page, ['input[type="file"]'], payload.filePath);
-    await page.waitForTimeout(2500);
+    await c.waitForEditor(page, ['input[placeholder*="标题"]', 'textarea[placeholder*="描述"]', '[contenteditable="true"]'], 90000);
     await c.tryFill(page, ['input[placeholder*="标题"]', 'textarea[placeholder*="描述"]', '[contenteditable="true"]'], payload.title);
     await c.tryFill(page, ['textarea[placeholder*="描述"]', 'textarea[placeholder*="简介"]', '[contenteditable="true"]'], c.buildDescription(payload));
     if (payload.visibility === 'private') {

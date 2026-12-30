@@ -5,6 +5,7 @@ const store = require('./store');
 
 const activeContexts = new Map();
 const pendingLaunches = new Map();
+const closedContexts = new WeakSet();
 
 function findChrome() {
   const configured = store.readJSON('settings.json', {}).chromePath;
@@ -28,21 +29,38 @@ async function openContext(account, options = {}) {
     throw new Error('未找到本机 Chrome/Edge，请在「设置」中指定浏览器可执行文件路径');
   }
   const existing = activeContexts.get(account.id);
-  if (existing && existing.isConnected?.()) return existing;
+  if (existing && !closedContexts.has(existing)) return existing;
+  activeContexts.delete(account.id);
   if (pendingLaunches.has(account.id)) return pendingLaunches.get(account.id);
 
+  const settings = store.readJSON('settings.json', {});
+  const silent = options.headless !== undefined ? Boolean(options.headless) : Boolean(settings.silentPublish);
   const userDataDir = store.profileDir(account.id);
   const launch = (async () => {
-    const context = await chromium.launchPersistentContext(userDataDir, {
-      executablePath,
-      headless: false,
-      locale: 'zh-CN',
-      viewport: { width: options.width || 1280, height: options.height || 860 },
-      args: ['--disable-blink-features=AutomationControlled', '--no-first-run', '--no-default-browser-check'],
-    });
-    activeContexts.set(account.id, context);
-    store.log(`[browser] 打开账号 ${account.name} (${account.platform}) 独立浏览器配置`);
-    return context;
+    let lastErr = null;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const context = await chromium.launchPersistentContext(userDataDir, {
+          executablePath,
+          headless: silent,
+          locale: 'zh-CN',
+          viewport: { width: options.width || 1280, height: options.height || 860 },
+          args: ['--disable-blink-features=AutomationControlled', '--no-first-run', '--no-default-browser-check'],
+        });
+        context.on('close', () => {
+          closedContexts.add(context);
+          if (activeContexts.get(account.id) === context) activeContexts.delete(account.id);
+        });
+        activeContexts.set(account.id, context);
+        store.log(`[browser] 打开账号 ${account.name} (${account.platform}) 独立浏览器配置（${silent ? '后台静默' : '可见窗口'}）`);
+        return context;
+      } catch (err) {
+        lastErr = err;
+        if (attempt === 1) await new Promise((resolve) => setTimeout(resolve, 900));
+      }
+    }
+    const reason = String(lastErr?.message || '').split('\n')[0];
+    throw new Error(`无法打开「${account.name}」的浏览器配置：该账号的 Chrome 窗口可能仍未关闭，请先关闭它（或到「账号管理」点「关闭窗口」）后重试。${reason ? `（${reason}）` : ''}`);
   })().finally(() => pendingLaunches.delete(account.id));
   pendingLaunches.set(account.id, launch);
   return launch;
@@ -50,7 +68,7 @@ async function openContext(account, options = {}) {
 
 async function hasLiveCookies(accountId) {
   const context = activeContexts.get(accountId);
-  if (!context || !context.isConnected?.()) return false;
+  if (!context || closedContexts.has(context)) return false;
   try {
     const cookies = await context.cookies();
     return cookies.length > 0;
@@ -127,16 +145,46 @@ async function tryClick(page, selectors, required = false) {
 }
 
 async function tryUpload(page, selectors, filePath) {
-  for (const selector of selectors) {
+  let lastError = null;
+  const candidates = [...new Set([...selectors, 'input[type="file"]', 'input[accept*="video"]'])];
+
+  // 1) 直接注入已存在的文件输入框（含隐藏的 input）
+  for (const selector of candidates) {
     try {
       const input = page.locator(selector).first();
+      await input.waitFor({ state: 'attached', timeout: 1500 });
       await input.setInputFiles(filePath, { timeout: 5000 });
       return selector;
-    } catch (_) {
-      // 尝试下一个候选选择器
+    } catch (err) {
+      lastError = err;
     }
   }
-  throw new Error(`未找到文件上传控件：${selectors.join(' | ')}`);
+
+  // 2) 点击「上传视频」类按钮并捕获文件选择事件，兼容动态创建 input 的页面
+  const triggers = [
+    'button:has-text("上传视频")',
+    'text=上传视频',
+    'button:has-text("点击上传")',
+    'text=点击上传',
+    'button:has-text("选择文件")',
+    'button:has-text("上传")',
+  ];
+  for (const selector of triggers) {
+    try {
+      const el = page.locator(selector).first();
+      if (!(await el.isVisible({ timeout: 500 }).catch(() => false))) continue;
+      const [chooser] = await Promise.all([
+        page.waitForEvent('filechooser', { timeout: 5000 }),
+        el.click({ timeout: 2000 }),
+      ]);
+      await chooser.setFiles(filePath);
+      return `filechooser:${selector}`;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  throw new Error(`未找到文件上传控件：${candidates.join(' | ')}${lastError ? ` (${String(lastError.message || lastError).split('\n')[0]})` : ''}`);
 }
 
 async function screenshot(page, tag) {

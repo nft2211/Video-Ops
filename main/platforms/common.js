@@ -7,6 +7,15 @@ async function openPage(context, url) {
   return page;
 }
 
+async function waitForEditor(page, selectors, timeout = 90000) {
+  try {
+    await waitForAny(page, selectors, timeout);
+  } catch (_) {
+    await page.waitForTimeout(2000);
+  }
+  await page.waitForTimeout(800);
+}
+
 async function ensureLogin(page, hint) {
   const body = await page.evaluate(() => document.body?.innerText || '');
   const inLogin = /login|passport|signin/i.test(page.url()) || /扫码登录|验证码登录|密码登录|请先登录|登录后/.test(body.slice(0, 1500));
@@ -65,6 +74,7 @@ function buildDescription(payload) {
 
 module.exports = {
   openPage,
+  waitForEditor,
   ensureLogin,
   waitForAny,
   tryFill,

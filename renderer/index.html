@@ -76,6 +76,7 @@
           <div class="panel-head" style="margin-bottom:12px">
             <h2>分发窗口</h2>
             <div class="single-global-actions">
+              <label class="silent-toggle" title="开启后直接用后台无窗口浏览器完成上传与发布，不再弹出 Chrome 上传页面"><input type="checkbox" id="single-silent" /> 后台静默上传（不弹出浏览器窗口）</label>
               <button class="btn ghost" id="btn-single-add">+ 新增分发窗口</button>
               <button class="btn primary" id="btn-single-run-all">▶ 全部窗口同时发送</button>
             </div>
@@ -130,7 +131,7 @@
       <section class="view" id="view-distribute">
         <div class="two-col">
           <div class="panel">
-            <div class="panel-head"><h2>1. 选择视频与文案</h2></div>
+            <div class="panel-head"><h2>1. 选择视频与文案</h2><label class="silent-toggle" title="开启后直接用后台无窗口浏览器完成上传与发布，不再弹出 Chrome 上传页面"><input type="checkbox" id="distribute-silent" /> 后台静默上传</label></div>
             <div class="form-grid">
               <label class="field full">
                 <span>视频文件</span>
