@@ -32,7 +32,7 @@ module.exports = {
   name: '抖音创作者中心',
   loginUrl: 'https://creator.douyin.com/',
   uploadUrl: 'https://creator.douyin.com/creator-micro/content/upload',
-  dataUrl: 'https://creator.douyin.com/creator-micro/data/overview',
+  dataUrl: 'https://creator.douyin.com/creator-micro/data-center/operation',
 
   async publish(context, payload) {
     const page = await c.openPage(context, this.uploadUrl);
@@ -77,11 +77,18 @@ module.exports = {
   async scrapeMetrics(context) {
     const page = await c.openPage(context, this.dataUrl);
     await c.ensureLogin(page, '抖音');
+    // 数据中心为异步加载，等待概览指标渲染完成（最多 12 秒）
+    const deadline = Date.now() + 12000;
+    while (Date.now() < deadline) {
+      const txt = await page.evaluate(() => document.body?.innerText || '').catch(() => '');
+      if (/总粉丝量|总播放量|总点赞量/.test(txt)) break;
+      await page.waitForTimeout(700);
+    }
     return c.extractMetrics(page, {
-      followers: ['总粉丝数', '粉丝数', '总粉丝', '粉丝'],
-      totalPlays: ['作品播放量', '总播放量', '播放量', '总播放', '播放'],
-      likes: ['获赞数', '总获赞', '获赞', '点赞量', '点赞'],
-      works: ['作品总数', '作品数', '发布作品', '作品'],
+      followers: ['总粉丝量', '总粉丝数', '粉丝数', '总粉丝', '粉丝'],
+      totalPlays: ['总播放量', '作品播放量', '播放量', '总播放', '播放'],
+      likes: ['总点赞量', '获赞数', '总获赞', '获赞', '点赞量', '点赞'],
+      works: ['投稿量', '作品总数', '作品数', '发布作品', '作品'],
     });
   },
 };

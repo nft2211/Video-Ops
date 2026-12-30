@@ -60,13 +60,55 @@ module.exports = {
   },
 
   async scrapeMetrics(context) {
-    const page = await c.openPage(context, this.dataUrl);
-    await c.ensureLogin(page, '快手');
-    return c.extractMetrics(page, {
-      followers: ['粉丝数', '总粉丝', '粉丝'],
-      totalPlays: ['作品播放量', '总播放量', '播放量', '总播放', '播放'],
-      likes: ['获赞数', '总获赞', '获赞', '喜欢'],
-      works: ['作品总数', '作品数', '发布作品', '作品'],
-    });
+    const page = context.pages()[0] || (await context.newPage());
+    const captured = { info: null, works: null, overview: null };
+    const handler = (res) => {
+      const url = res.url();
+      if (!/\/rest\//.test(url)) return;
+      const take = async (key) => {
+        try {
+          if (res.status() !== 200) return;
+          const json = await res.json();
+          captured[key] = json?.data ?? json;
+        } catch (_) {}
+      };
+      if (url.includes('/rest/cp/creator/pc/home/infoV2')) return take('info');
+      if (url.includes('/rest/cp/works/v2/video/pc/home/photo/list')) return take('works');
+      if (url.includes('/rest/cp/creator/analysis/pc/home/author/overview')) return take('overview');
+    };
+    page.on('response', handler);
+    try {
+      await page.goto(this.dataUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
+      await c.ensureLogin(page, '快手');
+      // 等首页接口返回账号数据（粉丝数/获赞数），最多 10 秒
+      const deadline = Date.now() + 10000;
+      while (Date.now() < deadline && !captured.info) await page.waitForTimeout(400);
+      // 再等一下作品数量接口
+      if (captured.info) {
+        const d2 = Date.now() + 2500;
+        while (Date.now() < d2 && !captured.works) await page.waitForTimeout(300);
+      }
+    } finally {
+      page.off('response', handler);
+    }
+    const data = {};
+    if (captured.info) {
+      if (typeof captured.info.fansCnt === 'number') data.followers = captured.info.fansCnt;
+      if (typeof captured.info.likeCnt === 'number') data.likes = captured.info.likeCnt;
+    }
+    if (captured.works && typeof captured.works.total === 'number') {
+      data.works = captured.works.total;
+      // 无作品的账号累计播放为 0；有作品时若概览接口未开通则保持未识别
+      if (captured.works.total === 0) data.totalPlays = 0;
+    }
+    if (!Object.keys(data).length) {
+      return c.extractMetrics(page, {
+        followers: ['粉丝数', '总粉丝', '粉丝'],
+        totalPlays: ['作品播放量', '总播放量', '播放量', '总播放', '播放'],
+        likes: ['获赞数', '总获赞', '获赞', '喜欢'],
+        works: ['作品总数', '作品数', '发布作品', '作品'],
+      });
+    }
+    return data;
   },
 };
