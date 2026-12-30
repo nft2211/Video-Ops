@@ -11,6 +11,10 @@
 
 ## 本地运行
 
+Windows 免安装直接运行：双击项目根目录的 `启动运营助手.cmd`。
+
+开发环境（需先确保 Node 在 PATH 中）：
+
 ```bash
 npm install
 npm start
@@ -21,6 +25,8 @@ npm start
 ```bash
 npm run dist
 ```
+
+生成的安装包在 `release\短视频运营助手 Setup 1.0.0.exe`；免安装版在 `release\win-unpacked\短视频运营助手.exe`。
 
 > 需要本机已安装 Chrome 或 Edge；若未自动识别，可在 `data/settings.json` 中指定 `chromePath`。
 
