@@ -1,4 +1,4 @@
-const api = window.api;
+const bridge = window.api;
 const state = {
   info: null,
   accounts: [],
@@ -55,7 +55,7 @@ function switchView(view) {
 
 async function loadAll() {
   const [info, accounts, metrics, jobs] = await Promise.all([
-    api.appInfo(), api.accountsList(), api.metricsList(), api.jobsList(),
+    bridge.appInfo(), bridge.accountsList(), bridge.metricsList(), bridge.jobsList(),
   ]);
   state.info = info;
   state.accounts = accounts;
@@ -102,7 +102,7 @@ function renderDashboard() {
   }).join('');
 
   tbody.querySelectorAll('[data-manual]').forEach((btn) => btn.onclick = () => openMetricModal(btn.dataset.manual));
-  tbody.querySelectorAll('[data-open-data]').forEach((btn) => btn.onclick = () => api.accountsOpen(btn.dataset.openData, 'data').catch((e) => toast(e.message)));
+  tbody.querySelectorAll('[data-open-data]').forEach((btn) => btn.onclick = () => bridge.accountsOpen(btn.dataset.openData, 'data').catch((e) => toast(e.message)));
   drawTrend();
 }
 
@@ -211,20 +211,20 @@ function renderAccounts() {
     const { act, id } = btn.dataset;
     try {
       if (act === 'login') {
-        await api.accountsOpen(id, 'login');
+        await bridge.accountsOpen(id, 'login');
         toast('已打开独立登录窗口，登录完成后可点「关闭窗口」');
       } else if (act === 'close') {
-        await api.accountsClose(id);
+        await bridge.accountsClose(id);
         toast('已关闭该账号浏览器窗口');
         await loadAll();
       } else if (act === 'remove') {
         if (!confirm('确定删除该账号及其本地登录态吗？')) return;
-        await api.accountsRemove(id);
+        await bridge.accountsRemove(id);
         toast('账号已删除');
         await loadAll();
       } else if (act === 'inspect') {
-        await api.accountsOpen(id, 'upload');
-        const info = await api.accountsInspect(id);
+        await bridge.accountsOpen(id, 'upload');
+        const info = await bridge.accountsInspect(id);
         alert(`当前页面：${info.title}\nURL：${info.url}\n\n输入框样本：\n${info.inputs.map((x) => `[${x.tag}${x.type ? ' ' + x.type : ''}] ${x.placeholder || x.name || x.id || x.text}`).slice(0, 15).join('\n')}\n\n按钮样本：\n${info.buttons.map((x) => x.text || x.cls).filter(Boolean).slice(0, 20).join('\n')}`);
       }
     } catch (e) { toast(e.message); }
@@ -270,13 +270,13 @@ function appendLog(text, cls = '') {
 
 function bindEvents() {
   document.querySelectorAll('.nav-item').forEach((b) => b.onclick = () => switchView(b.dataset.view));
-  $('btn-open-data').onclick = () => api.openDataDir();
+  $('btn-open-data').onclick = () => bridge.openDataDir();
 
   $('btn-add-account').onclick = async () => {
     const platform = $('new-platform').value;
     const name = $('new-name').value.trim();
     try {
-      const acc = await api.accountsAdd({ platform, name });
+      const acc = await bridge.accountsAdd({ platform, name });
       $('new-name').value = '';
       toast(`已添加账号「${acc.name}」，请点击「打开登录」完成一次登录`);
       await loadAll();
@@ -290,7 +290,7 @@ function bindEvents() {
   };
 
   $('btn-choose-video').onclick = async () => {
-    const p = await api.chooseVideo();
+    const p = await bridge.chooseVideo();
     if (p) {
       $('video-path').value = p;
       if (!$('video-title').value) $('video-title').value = p.split(/[\\/]/).pop().replace(/\.[^.]+$/, '');
@@ -313,7 +313,7 @@ function bindEvents() {
     $('publish-log').textContent = '';
     appendLog(`开始分发：${state.selected.size} 个账号，视频 ${payload.title}`);
     try {
-      const job = await api.publishRun(Array.from(state.selected), payload);
+      const job = await bridge.publishRun(Array.from(state.selected), payload);
       const ok = job.results.filter((r) => r.status === 'success').length;
       appendLog(`分发完成：成功 ${ok} / ${job.results.length}`, ok === job.results.length ? 'log-ok' : 'log-err');
       await loadAll();
@@ -325,7 +325,7 @@ function bindEvents() {
     }
   };
 
-  api.on('publish:progress', (p) => {
+  bridge.on('publish:progress', (p) => {
     if (p.status === 'running') appendLog(p.message);
     else if (p.result) appendLog(`${p.result.status === 'success' ? '✓' : '✗'} ${p.result.accountName}：${p.result.message}`, p.result.status === 'success' ? 'log-ok' : 'log-err');
   });
@@ -336,20 +336,20 @@ function bindEvents() {
     btn.disabled = true;
     toast('正在逐个打开各账号后台采集数据…');
     try {
-      await api.metricsRefresh();
+      await bridge.metricsRefresh();
       await loadAll();
       toast('数据汇总已更新');
     } catch (e) { toast(e.message); } finally { btn.disabled = false; }
   };
 
-  api.on('metrics:progress', (p) => {
+  bridge.on('metrics:progress', (p) => {
     if (p.status === 'success') appendLog(`数据已更新：${p.accountId}`, 'log-ok');
     else if (p.status === 'failed') appendLog(`数据采集失败：${p.accountId} ${p.message}`, 'log-err');
   });
 
   $('btn-metric-cancel').onclick = () => $('metric-modal').classList.remove('show');
   $('btn-metric-save').onclick = async () => {
-    await api.metricsSet(state.manualAccountId, {
+    await bridge.metricsSet(state.manualAccountId, {
       followers: $('m-followers').value,
       totalPlays: $('m-plays').value,
       likes: $('m-likes').value,

@@ -21,6 +21,15 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
+  mainWindow.webContents.on('console-message', (_, level, message, line, sourceId) => {
+    store.log(`[renderer console:${level}] ${sourceId}:${line} ${message}`);
+  });
+  mainWindow.webContents.on('preload-error', (_, preloadPath, error) => {
+    store.log(`[preload-error] ${preloadPath} ${error.message}`);
+  });
+  mainWindow.webContents.on('did-fail-load', (_, code, description, url) => {
+    store.log(`[did-fail-load] ${code} ${description} ${url}`);
+  });
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 }
 
