@@ -242,11 +242,12 @@
             </div>
             <div class="form-grid">
               <label class="field full"><span>OpenAI 兼容接口地址（Base URL）</span><input id="ai-endpoint" type="text" placeholder="https://api.example.com/v1" /></label>
-              <label class="field"><span>模型名</span><input id="ai-model" type="text" placeholder="例如：gpt-4o-mini" /></label>
+              <label class="field"><span>模型（下拉选择或自动选择）</span><select id="ai-model"></select></label>
               <label class="field"><span>API Key（仅保存在本机 settings.json）</span><input id="ai-key" type="text" placeholder="留空表示保持原 Key" /></label>
             </div>
             <div class="ai-actions">
               <button class="btn primary" id="btn-ai-save">保存配置</button>
+              <button class="btn ghost" id="btn-ai-refresh">刷新模型列表</button>
               <button class="btn ghost" id="btn-ai-clear">清除 Key</button>
               <span class="hint" id="ai-status"></span>
             </div>

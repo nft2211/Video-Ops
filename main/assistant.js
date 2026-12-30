@@ -308,16 +308,30 @@ async function askAssistant(question, input = {}) {
             { role: 'user', content: String(question || '') },
           ],
         }),
-        signal: AbortSignal.timeout(25000),
+        signal: AbortSignal.timeout(40000),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        let detail = '';
+        try {
+          const text = await res.text();
+          try {
+            const json = JSON.parse(text);
+            detail = json?.error?.message || json?.message || json?.error || '';
+          } catch (_) {
+            detail = text;
+          }
+        } catch (_) {}
+        detail = String(detail || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+        throw new Error(`HTTP ${res.status}${detail ? '：' + detail : ''}`);
+      }
       const data = await res.json();
       const text = data?.choices?.[0]?.message?.content;
       if (!text) throw new Error('模型未返回内容');
       return { answer: String(text).trim(), source: 'model', model: cfg.model, expert: { id: getExpert(input.expertId).id, name: getExpert(input.expertId).name } };
     } catch (err) {
       const local = answerLocal(question, input);
-      return { ...local, fallbackReason: `模型请求失败（${err.message}），已切换本地分析` };
+      const reason = err.name === 'TimeoutError' ? '模型请求超时' : err.message;
+      return { ...local, fallbackReason: `模型请求失败（${reason}），已切换本地分析` };
     }
   }
   return answerLocal(question, input);

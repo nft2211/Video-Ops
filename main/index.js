@@ -138,6 +138,68 @@ async function performPublish(video, accounts, onEvent) {
   return job;
 }
 
+const NON_CHAT_MODEL_RE = /(embed|rerank|ocr|asr|whisper|speech|tts|voice|audio|image|video|kolors|cosyvoice|sensevoice|moderation)/i;
+const AUTO_MODEL_PREFERENCE = [
+  /deepseek.*flash/i,
+  /(glm|z-ai|zhipu).*flash/i,
+  /(hunyuan|hy).*flash/i,
+  /qwen.*flash/i,
+  /(qwen|glm|deepseek|llama).*(8b|9b|7b|4b)/i,
+  /(flash|mini|small|lite|turbo|air)/i,
+];
+
+function normalizeEndpoint(value) {
+  return String(value || '').trim().replace(/\/+$/, '');
+}
+
+function autoPickModel(models = []) {
+  const list = models.filter((id) => typeof id === 'string' && id.trim());
+  const pool = list.filter((id) => !/^(Pro|LoRA)\//i.test(id) && !NON_CHAT_MODEL_RE.test(id));
+  for (const re of AUTO_MODEL_PREFERENCE) {
+    const hit = pool.find((id) => re.test(id));
+    if (hit) return hit;
+  }
+  return pool[0] || list[0] || '';
+}
+
+async function readErrorDetail(res) {
+  try {
+    const text = await res.text();
+    try {
+      const json = JSON.parse(text);
+      const d = json?.error?.message || json?.message || json?.error;
+      if (d) return String(d).slice(0, 120);
+    } catch (_) {}
+    return String(text || '').slice(0, 120);
+  } catch (_) {
+    return '';
+  }
+}
+
+async function fetchProviderModels(endpoint, apiKey) {
+  const base = normalizeEndpoint(endpoint);
+  if (!/^https?:\/\//.test(base)) throw new Error('接口地址需以 http:// 或 https:// 开头');
+  let res;
+  try {
+    res = await fetch(`${base}/models`, {
+      headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch (err) {
+    throw new Error(`无法连接模型接口（${err.name === 'TimeoutError' ? '请求超时' : err.message}）`);
+  }
+  if (!res.ok) {
+    const detail = await readErrorDetail(res);
+    throw new Error(`获取模型列表失败（HTTP ${res.status}${detail ? '：' + detail : ''}）`);
+  }
+  const data = await res.json();
+  const raw = Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models : Array.isArray(data) ? data : [];
+  const ids = [...new Set(raw.map((x) => (typeof x === 'string' ? x : x?.id || x?.name)).filter((x) => typeof x === 'string' && x.trim()))];
+  if (!ids.length) throw new Error('接口未返回可用模型列表');
+  const chat = ids.filter((id) => !NON_CHAT_MODEL_RE.test(id));
+  return chat.length ? chat : ids;
+}
+
 function registerIpc() {
   ipcMain.handle('app:info', () => ({
     name: 'Video Ops',
@@ -454,12 +516,32 @@ function registerIpc() {
 
   ipcMain.handle('settings:ai:get', () => maskAiConfig(store.getAiConfig()));
 
-  ipcMain.handle('settings:ai:set', (_, input = {}) => {
+  ipcMain.handle('settings:ai:models', async (_, input = {}) => {
     const prev = store.getAiConfig();
-    const endpoint = String(input.endpoint ?? prev.endpoint ?? '').trim();
-    const model = String(input.model ?? prev.model ?? '').trim();
-    const apiKey = String(input.apiKey ?? prev.apiKey ?? '').trim();
+    const endpoint = normalizeEndpoint(input.endpoint ?? prev.endpoint ?? '');
+    const apiKey = String(input.apiKey || prev.apiKey || '').trim();
+    if (!endpoint) throw new Error('请先填写接口地址（Base URL）');
+    if (!apiKey) throw new Error('请先填写 API Key');
+    const models = await fetchProviderModels(endpoint, apiKey);
+    return { models, autoModel: autoPickModel(models) };
+  });
+
+  ipcMain.handle('settings:ai:set', async (_, input = {}) => {
+    const prev = store.getAiConfig();
+    const endpoint = normalizeEndpoint(input.endpoint ?? prev.endpoint ?? '');
+    let model = String(input.model ?? prev.model ?? '').trim();
+    const prevKey = String(prev.apiKey || '').trim();
+    const apiKey = input.clearKey ? '' : (String(input.apiKey || '').trim() || prevKey);
     if (endpoint && !/^https?:\/\//.test(endpoint)) throw new Error('接口地址需以 http:// 或 https:// 开头');
+    if (!input.clearKey && (!model || model === '__auto__') && endpoint && apiKey) {
+      try {
+        const models = await fetchProviderModels(endpoint, apiKey);
+        model = autoPickModel(models);
+      } catch (err) {
+        throw new Error(`自动选择模型失败：${err.message}`);
+      }
+    }
+    if (model === '__auto__') model = '';
     const next = input.clearKey ? { endpoint, model, apiKey: '' } : { endpoint, model, apiKey };
     store.saveAiConfig(next);
     store.log(`[settings] 更新 AI 模型配置 endpoint=${endpoint || '(未设置)'} model=${model || '(未设置)'} hasKey=${Boolean(apiKey)}`);

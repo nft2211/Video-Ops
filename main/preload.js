@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('api', {
   memoryRemove: (id) => ipcRenderer.invoke('memory:remove', { id }),
   aiConfigGet: () => ipcRenderer.invoke('settings:ai:get'),
   aiConfigSet: (cfg) => ipcRenderer.invoke('settings:ai:set', cfg),
+  aiModels: (cfg) => ipcRenderer.invoke('settings:ai:models', cfg),
   openExternal: (url) => ipcRenderer.invoke('open:external', { url }),
   openDataDir: () => ipcRenderer.invoke('logs:open'),
   setChromePath: (chromePath) => ipcRenderer.invoke('settings:set', { chromePath }),

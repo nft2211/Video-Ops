@@ -16,6 +16,7 @@ const state = {
   chat: [],
   memory: { decisions: [] },
   aiConfig: null,
+  aiModels: [],
   singleWindows: [],
   singleActiveId: null,
   singleRunning: false,
@@ -494,14 +495,61 @@ function renderMemory() {
   });
 }
 
-function renderAiConfig() {
+function populateAiModels(preferred) {
+  const sel = $('ai-model');
+  if (!sel) return;
+  const models = state.aiModels || [];
+  const cur = preferred || sel.value || '';
+  sel.innerHTML = '<option value="__auto__">自动选择（推荐）</option>' +
+    models.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('');
+  if (cur === '__auto__' || !cur) sel.value = '__auto__';
+  else if (models.includes(cur)) sel.value = cur;
+  else if (models.length) sel.value = '__auto__';
+  else {
+    sel.insertAdjacentHTML('beforeend', `<option value="${escapeHtml(cur)}">${escapeHtml(cur)}（当前配置）</option>`);
+    sel.value = cur;
+  }
+}
+
+function updateAiStatus() {
   const cfg = state.aiConfig || {};
-  $('ai-endpoint').value = cfg.endpoint || '';
-  $('ai-model').value = cfg.model || '';
-  $('ai-key').value = '';
   const active = Boolean(cfg.endpoint && cfg.model && cfg.hasKey);
   $('ai-status').textContent = active ? `已接入自配模型：${cfg.model}（问答将使用该接口）` : '当前为纯本地规则引擎，不联网、不上传数据';
   $('assistant-source').textContent = active ? `已接入模型 ${cfg.model} · 可随时清除` : '本地规则引擎 · 默认不联网';
+}
+
+function renderAiConfig() {
+  const cfg = state.aiConfig || {};
+  $('ai-endpoint').value = cfg.endpoint || '';
+  populateAiModels(cfg.model || '__auto__');
+  updateAiStatus();
+  if (cfg.endpoint && cfg.hasKey && !state.aiModels.length) loadAiModels(true);
+}
+
+let aiModelsLoading = false;
+
+async function loadAiModels(quiet = false) {
+  if (aiModelsLoading) return;
+  const endpoint = $('ai-endpoint').value.trim();
+  const apiKey = $('ai-key').value.trim();
+  if (!endpoint) { if (!quiet) toast('请先填写接口地址（Base URL）'); return; }
+  if (!apiKey && !state.aiConfig?.hasKey) { if (!quiet) toast('请先填写 API Key'); return; }
+  aiModelsLoading = true;
+  const status = $('ai-status');
+  const prevStatus = status.textContent;
+  status.textContent = '正在获取模型列表...';
+  try {
+    const res = await bridge.aiModels({ endpoint, apiKey });
+    state.aiModels = Array.isArray(res.models) ? res.models : [];
+    populateAiModels($('ai-model').value);
+    status.textContent = `已获取 ${state.aiModels.length} 个模型${res.autoModel ? '，自动推荐：' + res.autoModel : ''}`;
+    if (!quiet) toast(`已获取 ${state.aiModels.length} 个模型`);
+  } catch (e) {
+    status.textContent = prevStatus;
+    if (!quiet) toast(e.message);
+  } finally {
+    aiModelsLoading = false;
+  }
 }
 
 function renderAssistant() {
@@ -912,21 +960,35 @@ function bindEvents() {
   };
 
   $('btn-ai-save').onclick = async () => {
+    const btn = $('btn-ai-save');
+    const endpoint = $('ai-endpoint').value.trim();
+    const selected = $('ai-model').value;
+    const apiKey = $('ai-key').value.trim();
+    if (!endpoint) return toast('请填写接口地址（Base URL）');
+    if (!apiKey && !state.aiConfig?.hasKey) return toast('请填写 API Key');
+    btn.disabled = true;
     try {
       state.aiConfig = await bridge.aiConfigSet({
-        endpoint: $('ai-endpoint').value.trim(),
-        model: $('ai-model').value.trim(),
-        apiKey: $('ai-key').value.trim(),
+        endpoint,
+        model: selected === '__auto__' ? '' : selected,
+        apiKey,
       });
       $('ai-key').value = '';
       renderAiConfig();
-      toast('模型配置已保存到本机');
-    } catch (e) { toast(e.message); }
+      toast(state.aiConfig.model ? `模型配置已保存：${state.aiConfig.model}` : '模型配置已保存到本机');
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      btn.disabled = false;
+    }
   };
+
+  $('btn-ai-refresh').onclick = () => loadAiModels(false);
 
   $('btn-ai-clear').onclick = async () => {
     try {
       state.aiConfig = await bridge.aiConfigSet({ clearKey: true });
+      state.aiModels = [];
       $('ai-key').value = '';
       renderAiConfig();
       toast('已清除 API Key，恢复纯本地分析');
