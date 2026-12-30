@@ -84,8 +84,12 @@ function profileDir(accountId) {
 function hasProfileSession(accountId) {
   const dir = path.join(getDataDir(), 'profiles', accountId);
   if (!fs.existsSync(dir)) return false;
-  const cookies = path.join(dir, 'Default', 'Cookies');
-  return fs.existsSync(cookies) && fs.statSync(cookies).size > 0;
+  // Chrome 120+ 将 Cookie 存放在 Default/Network/Cookies，旧版在 Default/Cookies
+  const candidates = [
+    path.join(dir, 'Default', 'Network', 'Cookies'),
+    path.join(dir, 'Default', 'Cookies'),
+  ];
+  return candidates.some((p) => fs.existsSync(p) && fs.statSync(p).size > 0);
 }
 
 function log(line) {

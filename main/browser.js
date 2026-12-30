@@ -42,6 +42,17 @@ async function openContext(account, options = {}) {
   return context;
 }
 
+async function hasLiveCookies(accountId) {
+  const context = activeContexts.get(accountId);
+  if (!context || !context.isConnected?.()) return false;
+  try {
+    const cookies = await context.cookies();
+    return cookies.length > 0;
+  } catch (_) {
+    return false;
+  }
+}
+
 async function closeContext(accountId) {
   const context = activeContexts.get(accountId);
   activeContexts.delete(accountId);
@@ -159,6 +170,7 @@ async function inspectSelectors(account) {
 module.exports = {
   findChrome,
   openContext,
+  hasLiveCookies,
   closeContext,
   closeAll,
   waitForAny,

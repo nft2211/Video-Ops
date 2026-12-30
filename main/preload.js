@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('api', {
   appInfo: () => ipcRenderer.invoke('app:info'),
   accountsList: () => ipcRenderer.invoke('accounts:list'),
+  accountsStatus: () => ipcRenderer.invoke('accounts:status'),
   accountsAdd: (data) => ipcRenderer.invoke('accounts:add', data),
   accountsUpdate: (id, niche) => ipcRenderer.invoke('accounts:update', { id, niche }),
   accountsRemove: (id) => ipcRenderer.invoke('accounts:remove', { id }),

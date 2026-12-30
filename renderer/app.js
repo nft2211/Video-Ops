@@ -298,6 +298,7 @@ function renderAccounts() {
     </div>
     <div class="account-card-meta">${escapeHtml(a.platformName)}${a.niche ? ' · 领域：' + escapeHtml(a.niche) : ' · 未设置内容领域'}${a.note ? ' · ' + escapeHtml(a.note) : ''}</div>
     <div class="account-actions">
+      <button class="mini-btn" data-act="status" data-id="${a.id}">检测登录</button>
       <button class="mini-btn" data-act="niche" data-id="${a.id}">设置领域</button>
       <button class="mini-btn" data-act="login" data-id="${a.id}">打开登录</button>
       <button class="mini-btn" data-act="close" data-id="${a.id}">关闭窗口</button>
@@ -309,7 +310,10 @@ function renderAccounts() {
   box.querySelectorAll('[data-act]').forEach((btn) => btn.onclick = async () => {
     const { act, id } = btn.dataset;
     try {
-      if (act === 'niche') {
+      if (act === 'status') {
+        await refreshLoginStatus();
+        toast('已重新检测各账号登录状态');
+      } else if (act === 'niche') {
         const acc = state.accounts.find((x) => x.id === id);
         const niche = prompt('输入该账号的内容领域（逗号分隔，用于创意中心匹配热点）', acc?.niche || '');
         if (niche === null) return;
@@ -493,6 +497,17 @@ function bindEvents() {
   };
 
   window.addEventListener('resize', () => { if ($('view-dashboard').classList.contains('active')) drawTrend(); });
+  window.addEventListener('focus', () => { refreshLoginStatus().catch(() => {}); });
+}
+
+async function refreshLoginStatus() {
+  const status = await bridge.accountsStatus();
+  let changed = false;
+  for (const acc of state.accounts) {
+    const next = Boolean(status[acc.id]);
+    if (acc.hasSession !== next) { acc.hasSession = next; changed = true; }
+  }
+  if (changed) { renderAccounts(); renderPicker(); }
 }
 
 bindEvents();

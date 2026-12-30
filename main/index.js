@@ -74,6 +74,14 @@ function registerIpc() {
     }));
   });
 
+  ipcMain.handle('accounts:status', async () => {
+    const list = await Promise.all(store.getAccounts().map(async (a) => ({
+      id: a.id,
+      hasSession: store.hasProfileSession(a.id) || (await browser.hasLiveCookies(a.id)),
+    })));
+    return Object.fromEntries(list.map((x) => [x.id, x.hasSession]));
+  });
+
   ipcMain.handle('accounts:add', (_, input) => {
     if (!byId[input.platform]) throw new Error('不支持的平台');
     const accounts = store.getAccounts();
