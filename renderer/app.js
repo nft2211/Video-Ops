@@ -121,7 +121,7 @@ function renderCreative() {
     return `<div class="hot-card" data-index="${idx}">
       <div class="hot-head">
         <div style="flex:1">
-          <div class="hot-title">${item.url ? `<a href="${escapeHtml(item.url)}" target="_blank">${escapeHtml(item.title)}</a>` : escapeHtml(item.title)}</div>
+          <div class="hot-title">${escapeHtml(item.title)}</div>
           <div class="hot-meta">
             <span class="tag">${escapeHtml(item.source)}</span>
             <span class="hot-heat">${heat} ${escapeHtml(item.heatUnit || '热度')}</span>
@@ -132,6 +132,7 @@ function renderCreative() {
         <div class="hot-actions">
           <button class="mini-btn sel" data-idea="${idx}">怎么拍</button>
           <button class="mini-btn" data-send="${idx}">去分发</button>
+          ${item.url ? `<button class="mini-btn" data-src="${idx}">查看来源</button>` : ''}
         </div>
       </div>
       <div class="idea-box" id="idea-${idx}" style="display:none"></div>
@@ -144,6 +145,10 @@ function renderCreative() {
     target.style.display = 'block';
     const item = items[Number(btn.dataset.idea)];
     target.innerHTML = renderIdeaHtml(item.idea, item);
+  });
+  box.querySelectorAll('[data-src]').forEach((btn) => btn.onclick = () => {
+    const item = items[Number(btn.dataset.src)];
+    bridge.openExternal(item.url).catch((e) => toast(e.message));
   });
   box.querySelectorAll('[data-send]').forEach((btn) => btn.onclick = () => {
     const item = items[Number(btn.dataset.send)];

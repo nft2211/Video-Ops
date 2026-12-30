@@ -23,6 +23,10 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
   mainWindow.webContents.on('console-message', (_, level, message, line, sourceId) => {
     store.log(`[renderer console:${level}] ${sourceId}:${line} ${message}`);
   });
@@ -296,6 +300,11 @@ function registerIpc() {
   ipcMain.handle('creative:idea', (_, { item, accountId }) => {
     const account = store.getAccounts().find((a) => a.id === accountId) || {};
     return buildIdea(item, account);
+  });
+
+  ipcMain.handle('open:external', (_, { url }) => {
+    if (!/^https?:\/\//.test(String(url || ''))) throw new Error('仅允许打开 http/https 链接');
+    return shell.openExternal(url);
   });
 
   ipcMain.handle('logs:open', () => shell.openPath(store.getDataDir()));

@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('api', {
   creativeSources: () => ipcRenderer.invoke('creative:sources'),
   creativeFetch: (force) => ipcRenderer.invoke('creative:fetch', { force }),
   creativeIdea: (item, accountId) => ipcRenderer.invoke('creative:idea', { item, accountId }),
+  openExternal: (url) => ipcRenderer.invoke('open:external', { url }),
   openDataDir: () => ipcRenderer.invoke('logs:open'),
   setChromePath: (chromePath) => ipcRenderer.invoke('settings:set', { chromePath }),
   on: (channel, cb) => ipcRenderer.on(channel, (_, payload) => cb(payload)),
