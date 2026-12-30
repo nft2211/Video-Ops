@@ -4,6 +4,8 @@ const fs = require('fs');
 const store = require('./store');
 const browser = require('./browser');
 const { adapters, byId } = require('./platforms');
+const { fetchPublicHotLists, SOURCES } = require('./sources/publicHot');
+const { buildIdea, rankAndSuggest } = require('./ideas');
 
 let mainWindow = null;
 
@@ -79,6 +81,7 @@ function registerIpc() {
       id: store.newId('acc'),
       platform: input.platform,
       name: String(input.name || '').trim() || byId[input.platform].name,
+      niche: String(input.niche || '').trim(),
       note: String(input.note || '').trim(),
       createdAt: new Date().toISOString(),
     };
@@ -86,6 +89,15 @@ function registerIpc() {
     store.saveAccounts(accounts);
     store.profileDir(account.id);
     store.log(`[account] 新增账号 ${account.name} (${account.platform})`);
+    return account;
+  });
+
+  ipcMain.handle('accounts:update', (_, { id, niche }) => {
+    const accounts = store.getAccounts();
+    const account = accounts.find((a) => a.id === id);
+    if (!account) throw new Error('账号不存在');
+    account.niche = String(niche || '').trim();
+    store.saveAccounts(accounts);
     return account;
   });
 
@@ -251,6 +263,32 @@ function registerIpc() {
   });
 
   ipcMain.handle('metrics:list', () => store.getMetrics());
+
+  ipcMain.handle('creative:sources', () => ({
+    sources: SOURCES.map((s) => ({ id: s.id, label: s.label, url: s.url })),
+    policy: '仅访问白名单内的公开热榜页面/接口，不携带 Cookie、不使用账号登录态、不读取私信或非公开数据，不绕过平台风控。',
+  }));
+
+  ipcMain.handle('creative:fetch', async (_, { force = false } = {}) => {
+    let cache = store.getCreativeCache();
+    const fresh = cache && Date.now() - new Date(cache.fetchedAt).getTime() < 10 * 60 * 1000;
+    if (force || !fresh) {
+      store.log('[creative] 采集公开热榜');
+      cache = await fetchPublicHotLists();
+      store.saveCreativeCache(cache);
+    }
+    const accounts = store.getAccounts();
+    return {
+      ...cache,
+      fromCache: !force && fresh,
+      items: rankAndSuggest(cache.items, accounts),
+    };
+  });
+
+  ipcMain.handle('creative:idea', (_, { item, accountId }) => {
+    const account = store.getAccounts().find((a) => a.id === accountId) || {};
+    return buildIdea(item, account);
+  });
 
   ipcMain.handle('logs:open', () => shell.openPath(store.getDataDir()));
   ipcMain.handle('settings:set', (_, { chromePath }) => {

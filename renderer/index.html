@@ -21,6 +21,7 @@
       <nav class="nav">
         <button class="nav-item active" data-view="dashboard"><span class="nav-ico">◫</span>数据总览</button>
         <button class="nav-item" data-view="distribute"><span class="nav-ico">➤</span>一键分发</button>
+        <button class="nav-item" data-view="creative"><span class="nav-ico">✦</span>创意中心</button>
         <button class="nav-item" data-view="accounts"><span class="nav-ico">◉</span>账号管理</button>
         <button class="nav-item" data-view="jobs"><span class="nav-ico">◷</span>发布记录</button>
       </nav>
@@ -103,12 +104,32 @@
         </div>
       </section>
 
+      <section class="view" id="view-creative">
+        <div class="compliance-banner">
+          <span class="shield">✓</span>
+          <div><b>只取公开、合规数据</b><div class="hint" id="creative-policy">仅访问公开热榜白名单，不携带 Cookie / 登录态，不读取私信、后台或非公开数据，不绕过平台风控。</div></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2>按账号领域推送热点</h2>
+            <div class="creative-controls">
+              <select id="creative-account"></select>
+              <button class="btn primary" id="btn-fetch-creative">↻ 刷新公开热点</button>
+            </div>
+          </div>
+          <div class="hint" id="creative-status">点击「刷新公开热点」获取各平台公开热榜，并按账号领域匹配排序。</div>
+          <div id="creative-list" class="creative-list"></div>
+        </div>
+      </section>
+
       <section class="view" id="view-accounts">
         <div class="panel">
           <div class="panel-head"><h2>添加账号</h2><span class="hint">每个账号保存独立登录态，添加后点「打开登录」扫码一次即可长期复用</span></div>
           <div class="add-row">
             <select id="new-platform"></select>
             <input id="new-name" type="text" placeholder="账号昵称 / 备注，例如：主号-小美" />
+            <input id="new-niche" type="text" placeholder="内容领域（逗号分隔），例如：美食,探店" />
             <button class="btn primary" id="btn-add-account">+ 添加账号</button>
           </div>
         </div>

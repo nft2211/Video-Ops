@@ -59,6 +59,14 @@ function saveMetrics(snapshots) {
   writeJSON('metrics.json', snapshots);
 }
 
+function getCreativeCache() {
+  return readJSON('creative-cache.json', null);
+}
+
+function saveCreativeCache(value) {
+  writeJSON('creative-cache.json', value);
+}
+
 function getJobs() {
   return readJSON('jobs.json', []);
 }
@@ -84,6 +92,7 @@ function log(line) {
   const day = new Date().toISOString().slice(0, 10);
   const target = path.join(getDataDir(), 'logs', `${day}.log`);
   const entry = `[${new Date().toLocaleTimeString('zh-CN', { hour12: false })}] ${line}\n`;
+  if (!fs.existsSync(target)) fs.writeFileSync(target, '\uFEFF', 'utf8');
   fs.appendFileSync(target, entry, 'utf8');
   return entry.trim();
 }
@@ -99,6 +108,8 @@ module.exports = {
   saveAccounts,
   getMetrics,
   saveMetrics,
+  getCreativeCache,
+  saveCreativeCache,
   getJobs,
   saveJobs,
   profileDir,
