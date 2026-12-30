@@ -208,16 +208,20 @@
               <span class="hint" id="assistant-source">本地规则引擎 · 默认不联网</span>
             </div>
             <div id="chat-box" class="chat-box"><div class="empty">可以问「哪个账号表现最好」「下周发什么」「为什么有发布失败」，回答会带上当前专家视角与长期记忆。</div></div>
-            <div class="chat-input-row">
-              <input id="assistant-question" type="text" placeholder="输入运营问题，例如：分析现状并给出本周优先级" />
-              <button class="btn primary" id="btn-ask">发送</button>
-            </div>
-            <div class="quick-questions">
-              <button class="mini-btn" data-q="分析各账号现状，给出最优先的 3 件事">诊断现状</button>
-              <button class="mini-btn" data-q="根据公开热点和账号领域，下周发什么？">选题建议</button>
-              <button class="mini-btn" data-q="复盘最近的发布记录与失败原因">发布复盘</button>
-              <button class="mini-btn" data-q="有哪些合规红线和需要注意的风险？">合规红线</button>
-              <button class="mini-btn" id="btn-chat-clear">清空对话</button>
+            <div class="chat-composer">
+              <textarea id="assistant-question" rows="4" placeholder="输入运营问题，Enter 发送，Shift+Enter 换行"></textarea>
+              <div class="composer-bar">
+                <div class="quick-questions">
+                  <button class="mini-btn" data-q="分析各账号现状，给出最优先的 3 件事">诊断现状</button>
+                  <button class="mini-btn" data-q="根据公开热点和账号领域，下周发什么？">选题建议</button>
+                  <button class="mini-btn" data-q="复盘最近的发布记录与失败原因">发布复盘</button>
+                  <button class="mini-btn" data-q="有哪些合规红线和需要注意的风险？">合规红线</button>
+                  <button class="mini-btn" id="btn-chat-clear">清空对话</button>
+                </div>
+                <div class="composer-right">
+                  <button class="btn primary ask-btn" id="btn-ask">发送</button>
+                </div>
+              </div>
             </div>
           </div>
         </div>

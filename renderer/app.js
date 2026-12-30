@@ -463,6 +463,48 @@ function daysAgoLocal(iso, days) {
   return Number.isFinite(t) && Date.now() - t <= days * 24 * 3600 * 1000;
 }
 
+function formatChatText(text) {
+  const inline = (s) => s
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  const lines = escapeHtml(text).split(/\r?\n/);
+  let html = '';
+  let inList = false;
+  const closeList = () => { if (inList) { html += '</ul>'; inList = false; } };
+  const cells = (row) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (line.startsWith('|') && i + 1 < lines.length && /^\|?\s*:?-{2,}/.test(lines[i + 1].trim())) {
+      closeList();
+      const head = cells(line);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        rows.push(cells(lines[i].trim()));
+        i++;
+      }
+      i--;
+      html += `<table class="md-table"><thead><tr>${head.map((h) => `<th>${inline(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+      continue;
+    }
+    const bullet = line.match(/^[-*•]\s+(.*)$/);
+    const numbered = line.match(/^\d+[.、)]\s+(.*)$/);
+    if (bullet || numbered) {
+      if (!inList) { html += '<ul>'; inList = true; }
+      html += `<li>${inline((bullet || numbered)[1])}</li>`;
+      continue;
+    }
+    closeList();
+    if (!line) html += '<div class="md-gap"></div>';
+    else if (/^(-{3,}|\*{3,}|_{3,})$/.test(line)) html += '<div class="md-hr"></div>';
+    else if (/^#{1,4}\s+/.test(line)) html += `<div class="md-h">${inline(line.replace(/^#{1,4}\s+/, ''))}</div>`;
+    else if (/^>\s?/.test(line)) html += `<blockquote>${inline(line.replace(/^>\s?/, ''))}</blockquote>`;
+    else html += `<p>${inline(line)}</p>`;
+  }
+  closeList();
+  return html;
+}
+
 function renderChat() {
   const box = $('chat-box');
   if (!state.chat.length) {
@@ -470,7 +512,7 @@ function renderChat() {
     return;
   }
   box.innerHTML = state.chat.map((m) => `<div class="chat-msg ${m.role}">
-    <div class="chat-bubble">${escapeHtml(m.text).replace(/\n/g, '<br>')}</div>
+    <div class="chat-bubble">${m.role === 'user' ? escapeHtml(m.text).replace(/\n/g, '<br>') : formatChatText(m.text)}</div>
     ${m.meta ? `<div class="chat-meta">${escapeHtml(m.meta)}</div>` : ''}
   </div>`).join('');
   box.scrollTop = box.scrollHeight;
@@ -570,15 +612,27 @@ async function generateReport(quiet = false) {
   } catch (e) { toast(e.message); } finally { btn.disabled = false; }
 }
 
+function autoResizeQuestion() {
+  const ta = $('assistant-question');
+  if (!ta) return;
+  ta.style.height = 'auto';
+  const next = Math.min(Math.max(ta.scrollHeight, 108), 260);
+  ta.style.height = `${next}px`;
+  ta.style.overflowY = ta.scrollHeight > 260 ? 'auto' : 'hidden';
+}
+
 async function askQuestion(question) {
   const q = String(question || '').trim();
   if (!q) return;
   state.chat.push({ role: 'user', text: q });
   renderChat();
   const input = $('assistant-question');
+  const askBtn = $('btn-ask');
   input.value = '';
+  autoResizeQuestion();
   input.disabled = true;
-  $('btn-ask').disabled = true;
+  askBtn.disabled = true;
+  askBtn.textContent = '思考中…';
   try {
     const res = await bridge.assistantAsk(q, state.expertId);
     const metaParts = [res.expert?.name, res.source === 'model' ? `模型 ${res.model}` : '本地分析'];
@@ -588,8 +642,10 @@ async function askQuestion(question) {
     state.chat.push({ role: 'assistant', text: `回答失败：${e.message}`, meta: '错误' });
   } finally {
     input.disabled = false;
-    $('btn-ask').disabled = false;
+    askBtn.disabled = false;
+    askBtn.textContent = '发送';
     renderChat();
+    input.focus();
   }
 }
 
@@ -942,7 +998,13 @@ function bindEvents() {
   $('btn-jobs-review').onclick = () => { switchView('assistant'); askQuestion('复盘最近的发布记录与失败原因，并给出下一步建议'); };
 
   $('btn-ask').onclick = () => askQuestion($('assistant-question').value);
-  $('assistant-question').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); askQuestion($('assistant-question').value); } };
+  $('assistant-question').onkeydown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      askQuestion($('assistant-question').value);
+    }
+  };
+  $('assistant-question').oninput = autoResizeQuestion;
   document.querySelectorAll('[data-q]').forEach((btn) => btn.onclick = () => askQuestion(btn.dataset.q));
   $('btn-chat-clear').onclick = () => { state.chat = []; renderChat(); };
 
