@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('api', {
   accountsClose: (id) => ipcRenderer.invoke('accounts:close', { id }),
   chooseVideo: () => ipcRenderer.invoke('dialog:video'),
   publishRun: (accountIds, payload) => ipcRenderer.invoke('publish:run', { accountIds, payload }),
+  publishRunBatch: (tasks) => ipcRenderer.invoke('publish:runBatch', { tasks }),
   jobsList: () => ipcRenderer.invoke('jobs:list'),
   metricsRefresh: (accountIds) => ipcRenderer.invoke('metrics:refresh', { accountIds }),
   metricsSet: (accountId, values) => ipcRenderer.invoke('metrics:set', { accountId, values }),

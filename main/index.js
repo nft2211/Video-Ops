@@ -64,6 +64,76 @@ function notify(channel, payload) {
   }
 }
 
+const accountLocks = new Map();
+
+// 同一账号的浏览器配置目录只能被一个发布任务占用，避免多个分发窗口同时争抢同一 profile。
+function withAccountLock(accountId, fn) {
+  const prev = accountLocks.get(accountId) || Promise.resolve();
+  const run = prev.then(fn, fn);
+  accountLocks.set(accountId, run.then(() => {}, () => {}));
+  return run;
+}
+
+function normalizeVideoPayload(payload, windowName = '') {
+  if (!payload?.filePath || !fs.existsSync(payload.filePath)) {
+    throw new Error(`${windowName ? `「${windowName}」` : ''}视频文件不存在`);
+  }
+  return {
+    path: payload.filePath,
+    name: path.basename(payload.filePath),
+    title: payload.title || path.basename(payload.filePath, path.extname(payload.filePath)),
+    description: payload.description || '',
+    tags: Array.isArray(payload.tags) ? payload.tags : String(payload.tags || '').split(/[,，\s]+/).filter(Boolean),
+    visibility: payload.visibility || 'public',
+  };
+}
+
+async function performPublish(video, accounts, onEvent) {
+  const job = { id: store.newId('job'), startedAt: new Date().toISOString(), video, results: [] };
+  for (const account of accounts) {
+    onEvent({ jobId: job.id, accountId: account.id, status: 'running', message: '正在打开发布页…' });
+    const item = await withAccountLock(account.id, async () => {
+      try {
+        const adapter = byId[account.platform];
+        if (!adapter) throw new Error('平台适配器不存在');
+        const context = await browser.openContext(account);
+        const result = await adapter.publish(context, video);
+        const okItem = {
+          accountId: account.id,
+          accountName: account.name,
+          platform: account.platform,
+          status: 'success',
+          message: result.note || '已执行发布流程',
+          url: result.url,
+          finishedAt: new Date().toISOString(),
+        };
+        store.log(`[publish] OK ${job.id} ${account.name}: ${result.note || ''}`);
+        return okItem;
+      } catch (err) {
+        let shot = null;
+        try {
+          const ctx = await browser.openContext(account);
+          shot = await browser.screenshot(ctx.pages()[0], account.platform);
+        } catch (_) {}
+        store.log(`[publish] FAIL ${job.id} ${account.name}: ${err.message}`);
+        return {
+          accountId: account.id,
+          accountName: account.name,
+          platform: account.platform,
+          status: 'failed',
+          message: err.message,
+          screenshot: shot,
+          finishedAt: new Date().toISOString(),
+        };
+      }
+    });
+    job.results.push(item);
+    onEvent({ jobId: job.id, result: item });
+  }
+  job.finishedAt = new Date().toISOString();
+  return job;
+}
+
 function registerIpc() {
   ipcMain.handle('app:info', () => ({
     name: 'Video Ops',
@@ -163,69 +233,65 @@ function registerIpc() {
 
   ipcMain.handle('publish:run', async (_, { accountIds, payload }) => {
     if (!accountIds?.length) throw new Error('请至少选择一个要分发的账号');
-    if (!payload?.filePath || !fs.existsSync(payload.filePath)) throw new Error('视频文件不存在');
     const accounts = store.getAccounts().filter((a) => accountIds.includes(a.id));
     if (!accounts.length) throw new Error('所选账号不存在');
-
-    const job = {
-      id: store.newId('job'),
-      startedAt: new Date().toISOString(),
-      video: {
-        path: payload.filePath,
-        name: path.basename(payload.filePath),
-        title: payload.title || path.basename(payload.filePath, path.extname(payload.filePath)),
-        description: payload.description || '',
-        tags: payload.tags || [],
-        visibility: payload.visibility || 'public',
-      },
-      results: [],
-    };
-
-    for (const account of accounts) {
-      notify('publish:progress', { jobId: job.id, accountId: account.id, status: 'running', message: `正在打开发布页…` });
-      try {
-        const adapter = byId[account.platform];
-        const context = await browser.openContext(account);
-        const result = await adapter.publish(context, job.video);
-        const item = {
-          accountId: account.id,
-          accountName: account.name,
-          platform: account.platform,
-          status: 'success',
-          message: result.note || '已执行发布流程',
-          url: result.url,
-          finishedAt: new Date().toISOString(),
-        };
-        job.results.push(item);
-        store.log(`[publish] OK ${job.id} ${account.name}: ${result.note || ''}`);
-        notify('publish:progress', { jobId: job.id, result: item });
-      } catch (err) {
-        let shot = null;
-        try {
-          const ctx = await browser.openContext(account);
-          shot = await browser.screenshot(ctx.pages()[0], account.platform);
-        } catch (_) {}
-        const item = {
-          accountId: account.id,
-          accountName: account.name,
-          platform: account.platform,
-          status: 'failed',
-          message: err.message,
-          screenshot: shot,
-          finishedAt: new Date().toISOString(),
-        };
-        job.results.push(item);
-        store.log(`[publish] FAIL ${job.id} ${account.name}: ${err.message}`);
-        notify('publish:progress', { jobId: job.id, result: item });
-      }
-    }
-
-    job.finishedAt = new Date().toISOString();
+    const video = normalizeVideoPayload(payload);
+    const job = await performPublish(video, accounts, (evt) => notify('publish:progress', evt));
     const jobs = store.getJobs();
     jobs.unshift(job);
     store.saveJobs(jobs.slice(0, 200));
     notify('publish:done', job);
     return job;
+  });
+
+  ipcMain.handle('publish:runBatch', async (_, { tasks } = {}) => {
+    if (!Array.isArray(tasks) || !tasks.length) throw new Error('请至少创建一个分发窗口');
+    const normalized = tasks.map((t, idx) => {
+      const name = String(t?.windowName || `分发窗口 ${idx + 1}`).trim();
+      if (!t?.accountIds?.length) throw new Error(`「${name}」请至少选择一个要分发的账号`);
+      const video = normalizeVideoPayload(t.payload, name);
+      const accounts = store.getAccounts().filter((a) => t.accountIds.includes(a.id));
+      if (!accounts.length) throw new Error(`「${name}」所选账号不存在`);
+      return {
+        taskId: t.taskId || `task_${idx}`,
+        windowId: t.windowId || `win_${idx}`,
+        windowName: name,
+        video,
+        accounts,
+      };
+    });
+
+    // 各分发窗口并行执行：不同账号各自使用独立浏览器配置目录；同一账号被多个窗口选到时由账号锁串行排队。
+    const results = await Promise.all(normalized.map(async (task) => {
+      notify('publish:batch-progress', {
+        taskId: task.taskId,
+        windowId: task.windowId,
+        windowName: task.windowName,
+        status: 'window-start',
+        message: `窗口「${task.windowName}」开始分发（${task.accounts.length} 个账号）`,
+      });
+      const job = await performPublish(task.video, task.accounts, (evt) => notify('publish:batch-progress', {
+        taskId: task.taskId,
+        windowId: task.windowId,
+        windowName: task.windowName,
+        ...evt,
+      }));
+      const enriched = { ...job, windowName: task.windowName, windowId: task.windowId };
+      notify('publish:batch-progress', {
+        taskId: task.taskId,
+        windowId: task.windowId,
+        windowName: task.windowName,
+        status: 'window-done',
+        job: enriched,
+      });
+      return { taskId: task.taskId, windowId: task.windowId, windowName: task.windowName, job: enriched };
+    }));
+
+    const jobs = store.getJobs();
+    for (const r of results) jobs.unshift(r.job);
+    store.saveJobs(jobs.slice(0, 200));
+    notify('publish:batch-done', results);
+    return results;
   });
 
   ipcMain.handle('jobs:list', () => store.getJobs());

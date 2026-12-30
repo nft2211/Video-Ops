@@ -20,6 +20,7 @@
 
       <nav class="nav">
         <button class="nav-item active" data-view="dashboard"><span class="nav-ico">◫</span>数据总览</button>
+        <button class="nav-item" data-view="single"><span class="nav-ico">▹</span>视频单发</button>
         <button class="nav-item" data-view="distribute"><span class="nav-ico">➤</span>一键分发</button>
         <button class="nav-item" data-view="creative"><span class="nav-ico">✦</span>创意中心</button>
         <button class="nav-item" data-view="assistant"><span class="nav-ico">✧</span>AI 助理</button>
@@ -67,6 +68,62 @@
               <tbody id="metrics-tbody"></tbody>
             </table>
           </div>
+        </div>
+      </section>
+
+      <section class="view" id="view-single">
+        <div class="panel single-toolbar">
+          <div class="panel-head" style="margin-bottom:12px">
+            <h2>分发窗口</h2>
+            <div class="single-global-actions">
+              <button class="btn ghost" id="btn-single-add">+ 新增分发窗口</button>
+              <button class="btn primary" id="btn-single-run-all">▶ 全部窗口同时发送</button>
+            </div>
+          </div>
+          <div class="window-tabs" id="single-tabs"></div>
+          <div class="hint" style="margin-top:10px">每个标签页是一个独立分发窗口：可分别设置不同视频、文案与平台，点「全部窗口同时发送」后各窗口并行执行；同一账号被多个窗口选中时会自动排队，不会互相抢占浏览器配置。</div>
+        </div>
+
+        <div class="two-col">
+          <div class="panel">
+            <div class="panel-head">
+              <h2>1. 选择视频与文案</h2>
+              <span class="hint" id="single-window-label"></span>
+            </div>
+            <div class="form-grid">
+              <label class="field full">
+                <span>视频文件</span>
+                <div class="file-row">
+                  <input id="single-video-path" type="text" placeholder="点击右侧按钮选择本地视频（mp4 / mov / mkv）" readonly />
+                  <button class="btn ghost" id="btn-single-choose-video">选择文件</button>
+                </div>
+              </label>
+              <label class="field full"><span>标题</span><input id="single-video-title" type="text" placeholder="各平台通用标题" /></label>
+              <label class="field full"><span>描述文案</span><textarea id="single-video-desc" rows="3" placeholder="视频简介，会附带标签一起填入"></textarea></label>
+              <label class="field"><span>标签（空格或逗号分隔）</span><input id="single-video-tags" type="text" placeholder="例如：运营 干货 短视频" /></label>
+              <label class="field"><span>可见范围</span>
+                <select id="single-video-visibility"><option value="public">公开</option><option value="private">仅自己可见 / 私密</option></select>
+              </label>
+              <div class="field full">
+                <span>选择平台（可多选，决定下方可选账号范围）</span>
+                <div id="single-platforms" class="platform-chips"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head"><h2>2. 选择要分发的账号</h2><button class="link-btn" id="btn-single-select-all">全选 / 取消</button></div>
+            <div id="single-account-picker" class="picker"></div>
+            <div class="distribute-foot">
+              <div class="hint" id="single-selected-count">已选 0 个账号</div>
+              <button class="btn primary" id="btn-single-run">▶ 发送当前窗口</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h2>执行进度</h2><span class="hint">各窗口并行执行，日志按窗口与账号实时输出</span></div>
+          <div class="log-box" id="single-log">新增分发窗口并配置视频、平台与账号后，点「全部窗口同时发送」开始并行分发。</div>
         </div>
       </section>
 

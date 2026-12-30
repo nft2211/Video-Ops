@@ -16,6 +16,9 @@ const state = {
   chat: [],
   memory: { decisions: [] },
   aiConfig: null,
+  singleWindows: [],
+  singleActiveId: null,
+  singleRunning: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -54,6 +57,7 @@ function switchView(view) {
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
   const titles = {
     dashboard: ['数据总览', '汇总所有平台与账号的核心数据，打开即看'],
+    single: ['视频单发', '多个分发窗口并行：每个窗口独立设置视频、文案与平台，同时发送'],
     distribute: ['一键分发', '选好平台和账号，点一次全部发送'],
     creative: ['创意中心', '按已登录账号领域推送公开热点，并给出「怎么拍」'],
     assistant: ['AI 助理', '自动识别账号、生成运营日报、长期记忆与平台专家建议'],
@@ -63,6 +67,7 @@ function switchView(view) {
   $('view-title').textContent = titles[view][0];
   $('view-subtitle').textContent = titles[view][1];
   if (view === 'dashboard') drawTrend();
+  if (view === 'single') renderSingle();
   if (view === 'assistant') renderAssistant();
 }
 
@@ -91,6 +96,7 @@ async function loadAll() {
   renderPicker();
   renderJobs();
   renderAssistant();
+  renderSingle();
   if (state.creativeLoaded) renderCreative();
 }
 
@@ -538,6 +544,225 @@ async function askQuestion(question) {
   }
 }
 
+function newSingleWindow(index) {
+  return {
+    id: `win_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    name: `分发窗口 ${index}`,
+    videoPath: '',
+    title: '',
+    desc: '',
+    tags: '',
+    visibility: 'public',
+    platforms: [],
+    accountIds: state.accounts.map((a) => a.id),
+  };
+}
+
+function ensureSingleWindows() {
+  if (!state.singleWindows.length) {
+    state.singleWindows.push(newSingleWindow(1));
+    state.singleActiveId = state.singleWindows[0].id;
+  }
+  if (!state.singleWindows.some((w) => w.id === state.singleActiveId)) {
+    state.singleActiveId = state.singleWindows[0].id;
+  }
+}
+
+function activeSingleWindow() {
+  ensureSingleWindows();
+  return state.singleWindows.find((w) => w.id === state.singleActiveId);
+}
+
+function singleAccountsFor(win) {
+  return state.accounts.filter((a) => !win.platforms.length || win.platforms.includes(a.platform));
+}
+
+function selectedSingleAccounts(win) {
+  return singleAccountsFor(win).filter((a) => win.accountIds.includes(a.id));
+}
+
+function renderSingle() {
+  ensureSingleWindows();
+  const win = activeSingleWindow();
+
+  $('single-tabs').innerHTML = state.singleWindows.map((w) => `<span class="window-tab ${w.id === win.id ? 'active' : ''}" data-win="${w.id}" title="双击重命名">
+    <span class="window-tab-name">${escapeHtml(w.name)}</span>
+    <span class="window-tab-count">${selectedSingleAccounts(w).length} 个账号</span>
+    ${state.singleWindows.length > 1 ? `<button class="window-tab-del" data-win-del="${w.id}" title="删除窗口">×</button>` : ''}
+  </span>`).join('');
+
+  $('single-tabs').querySelectorAll('[data-win]').forEach((tab) => {
+    tab.onclick = (e) => {
+      if (e.target?.dataset?.winDel) return;
+      if (state.singleActiveId !== tab.dataset.win) {
+        state.singleActiveId = tab.dataset.win;
+        renderSingle();
+      }
+    };
+    tab.ondblclick = (e) => {
+      if (e.target?.dataset?.winDel) return;
+      const target = state.singleWindows.find((w) => w.id === tab.dataset.win);
+      if (!target) return;
+      const next = prompt('重命名分发窗口', target.name);
+      if (next === null) return;
+      const trimmed = next.trim();
+      if (trimmed) target.name = trimmed.slice(0, 30);
+      renderSingle();
+    };
+  });
+  $('single-tabs').querySelectorAll('[data-win-del]').forEach((btn) => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      if (state.singleWindows.length <= 1) return toast('至少保留一个分发窗口');
+      state.singleWindows = state.singleWindows.filter((w) => w.id !== btn.dataset.winDel);
+      if (state.singleActiveId === btn.dataset.winDel) state.singleActiveId = state.singleWindows[0].id;
+      renderSingle();
+      toast('已删除该分发窗口');
+    };
+  });
+
+  $('single-window-label').textContent = `当前窗口：${win.name}`;
+  $('single-video-path').value = win.videoPath;
+  $('single-video-title').value = win.title;
+  $('single-video-desc').value = win.desc;
+  $('single-video-tags').value = win.tags;
+  $('single-video-visibility').value = win.visibility;
+
+  const platforms = state.info?.platforms || [];
+  $('single-platforms').innerHTML = `<button class="platform-chip ${!win.platforms.length ? 'active' : ''}" data-platform="all">全部平台</button>` +
+    platforms.map((p) => `<button class="platform-chip ${win.platforms.includes(p.id) ? 'active' : ''}" data-platform="${p.id}">${win.platforms.includes(p.id) ? '✓ ' : ''}${escapeHtml(p.name)}</button>`).join('');
+  $('single-platforms').querySelectorAll('[data-platform]').forEach((btn) => {
+    btn.onclick = () => {
+      const pid = btn.dataset.platform;
+      if (pid === 'all') {
+        win.platforms = [];
+      } else if (win.platforms.includes(pid)) {
+        win.platforms = win.platforms.filter((p) => p !== pid);
+        const ids = state.accounts.filter((a) => a.platform === pid).map((a) => a.id);
+        win.accountIds = win.accountIds.filter((id) => !ids.includes(id));
+      } else {
+        win.platforms = [...win.platforms, pid];
+        const ids = state.accounts.filter((a) => a.platform === pid).map((a) => a.id);
+        win.accountIds = Array.from(new Set([...win.accountIds, ...ids]));
+      }
+      renderSingle();
+    };
+  });
+
+  const picker = $('single-account-picker');
+  const accounts = singleAccountsFor(win);
+  if (!state.accounts.length) {
+    picker.innerHTML = '<div class="empty">还没有账号，请先到「账号管理」添加</div>';
+  } else if (!accounts.length) {
+    picker.innerHTML = '<div class="empty">所选平台下还没有账号，请到「账号管理」添加，或切换其他平台</div>';
+  } else {
+    picker.innerHTML = accounts.map((a) => `<label class="picker-item ${win.accountIds.includes(a.id) ? 'checked' : ''}">
+      <input type="checkbox" value="${a.id}" ${win.accountIds.includes(a.id) ? 'checked' : ''} />
+      <span class="picker-name">${escapeHtml(a.name)}</span>
+      <span class="tag">${escapeHtml(a.platformName)}</span>
+      <span class="picker-meta">${a.hasSession ? '已登录' : '待登录'}</span>
+    </label>`).join('');
+    picker.querySelectorAll('input[type="checkbox"]').forEach((cb) => cb.onchange = () => {
+      if (cb.checked) {
+        if (!win.accountIds.includes(cb.value)) win.accountIds.push(cb.value);
+      } else {
+        win.accountIds = win.accountIds.filter((id) => id !== cb.value);
+      }
+      cb.closest('.picker-item').classList.toggle('checked', cb.checked);
+      updateSingleCount(win);
+      renderSingleTabs(win);
+    });
+  }
+  updateSingleCount(win);
+  setSingleBusy(state.singleRunning);
+}
+
+function renderSingleTabs(win) {
+  $('single-tabs').querySelectorAll('[data-win]').forEach((tab) => {
+    const w = state.singleWindows.find((x) => x.id === tab.dataset.win);
+    const countEl = tab.querySelector('.window-tab-count');
+    if (w && countEl) countEl.textContent = `${selectedSingleAccounts(w).length} 个账号`;
+  });
+}
+
+function updateSingleCount(win) {
+  const selected = selectedSingleAccounts(win);
+  const total = singleAccountsFor(win).length;
+  $('single-selected-count').textContent = `已选 ${selected.length} 个账号（当前平台可选 ${total} 个）`;
+}
+
+function setSingleBusy(busy) {
+  const runBtn = $('btn-single-run');
+  const runAllBtn = $('btn-single-run-all');
+  if (runBtn) runBtn.disabled = busy;
+  if (runAllBtn) runAllBtn.disabled = busy;
+}
+
+function appendSingleLog(text, cls = '') {
+  const box = $('single-log');
+  if (box.textContent.startsWith('新增分发窗口')) box.textContent = '';
+  const line = document.createElement('div');
+  line.className = cls;
+  line.textContent = `[${new Date().toLocaleTimeString('zh-CN', { hour12: false })}] ${text}`;
+  box.appendChild(line);
+  box.scrollTop = box.scrollHeight;
+}
+
+function buildSingleTask(win) {
+  const selected = selectedSingleAccounts(win);
+  return {
+    taskId: win.id,
+    windowId: win.id,
+    windowName: win.name,
+    accountIds: selected.map((a) => a.id),
+    payload: {
+      filePath: win.videoPath,
+      title: win.title.trim(),
+      description: win.desc.trim(),
+      tags: win.tags.split(/[,，\s]+/).filter(Boolean),
+      visibility: win.visibility,
+    },
+  };
+}
+
+function validateSingleWindows(windows) {
+  for (const win of windows) {
+    if (!win.videoPath) return `「${win.name}」请先选择视频文件`;
+    if (!selectedSingleAccounts(win).length) return `「${win.name}」请至少选择一个要分发的账号`;
+  }
+  return null;
+}
+
+async function runSingleWindows(windows) {
+  if (state.singleRunning) return;
+  const err = validateSingleWindows(windows);
+  if (err) return toast(err);
+  state.singleRunning = true;
+  setSingleBusy(true);
+  try {
+    appendSingleLog(`开始并行分发：${windows.length} 个窗口，共 ${windows.reduce((s, w) => s + selectedSingleAccounts(w).length, 0)} 个账号`);
+    const results = await bridge.publishRunBatch(windows.map(buildSingleTask));
+    let totalOk = 0;
+    let totalAll = 0;
+    for (const r of results) {
+      const ok = (r.job.results || []).filter((x) => x.status === 'success').length;
+      const all = (r.job.results || []).length;
+      totalOk += ok;
+      totalAll += all;
+      appendSingleLog(`窗口「${r.windowName}」完成：成功 ${ok} / ${all}`, ok === all ? 'log-ok' : 'log-err');
+    }
+    appendSingleLog(`全部分发窗口执行完成：成功 ${totalOk} / ${totalAll}`, totalOk === totalAll ? 'log-ok' : 'log-err');
+    toast(`并行分发完成：成功 ${totalOk} / ${totalAll}`);
+    await loadAll();
+  } catch (e) {
+    appendSingleLog(`分发失败：${e.message}`, 'log-err');
+    toast(e.message);
+  } finally {
+    state.singleRunning = false;
+    setSingleBusy(false);
+  }
+}
+
 function bindEvents() {
   document.querySelectorAll('.nav-item').forEach((b) => b.onclick = () => switchView(b.dataset.view));
   $('btn-open-data').onclick = () => bridge.openDataDir();
@@ -699,6 +924,48 @@ function bindEvents() {
       toast('已清除 API Key，恢复纯本地分析');
     } catch (e) { toast(e.message); }
   };
+
+  $('btn-single-add').onclick = () => {
+    const win = newSingleWindow(state.singleWindows.length + 1);
+    state.singleWindows.push(win);
+    state.singleActiveId = win.id;
+    renderSingle();
+    toast(`已新增「${win.name}」，可单独设置视频、文案与平台`);
+  };
+  $('btn-single-choose-video').onclick = async () => {
+    const p = await bridge.chooseVideo();
+    if (!p) return;
+    const win = activeSingleWindow();
+    win.videoPath = p;
+    $('single-video-path').value = p;
+    if (!win.title) {
+      win.title = p.split(/[\\/]/).pop().replace(/\.[^.]+$/, '');
+      $('single-video-title').value = win.title;
+    }
+  };
+  $('single-video-title').oninput = (e) => { activeSingleWindow().title = e.target.value; };
+  $('single-video-desc').oninput = (e) => { activeSingleWindow().desc = e.target.value; };
+  $('single-video-tags').oninput = (e) => { activeSingleWindow().tags = e.target.value; };
+  $('single-video-visibility').onchange = (e) => { activeSingleWindow().visibility = e.target.value; };
+  $('btn-single-select-all').onclick = () => {
+    const win = activeSingleWindow();
+    const accounts = singleAccountsFor(win);
+    if (accounts.length && accounts.every((a) => win.accountIds.includes(a.id))) {
+      win.accountIds = win.accountIds.filter((id) => !accounts.some((a) => a.id === id));
+    } else {
+      win.accountIds = Array.from(new Set([...win.accountIds, ...accounts.map((a) => a.id)]));
+    }
+    renderSingle();
+  };
+  $('btn-single-run').onclick = () => runSingleWindows([activeSingleWindow()]);
+  $('btn-single-run-all').onclick = () => runSingleWindows(state.singleWindows);
+
+  bridge.on('publish:batch-progress', (p) => {
+    const tag = p.windowName ? `[${p.windowName}] ` : '';
+    if (p.status === 'window-start') appendSingleLog(`${tag}${p.message || '开始分发'}`);
+    else if (p.status === 'running') appendSingleLog(`${tag}${p.message}`);
+    else if (p.result) appendSingleLog(`${tag}${p.result.status === 'success' ? '✓' : '✗'} ${p.result.accountName}：${p.result.message}`, p.result.status === 'success' ? 'log-ok' : 'log-err');
+  });
 
   window.addEventListener('resize', () => { if ($('view-dashboard').classList.contains('active')) drawTrend(); });
   window.addEventListener('focus', () => { refreshLoginStatus().catch(() => {}); });

@@ -4,6 +4,7 @@ const { chromium } = require('playwright-core');
 const store = require('./store');
 
 const activeContexts = new Map();
+const pendingLaunches = new Map();
 
 function findChrome() {
   const configured = store.readJSON('settings.json', {}).chromePath;
@@ -28,18 +29,23 @@ async function openContext(account, options = {}) {
   }
   const existing = activeContexts.get(account.id);
   if (existing && existing.isConnected?.()) return existing;
+  if (pendingLaunches.has(account.id)) return pendingLaunches.get(account.id);
 
   const userDataDir = store.profileDir(account.id);
-  const context = await chromium.launchPersistentContext(userDataDir, {
-    executablePath,
-    headless: false,
-    locale: 'zh-CN',
-    viewport: { width: options.width || 1280, height: options.height || 860 },
-    args: ['--disable-blink-features=AutomationControlled', '--no-first-run', '--no-default-browser-check'],
-  });
-  activeContexts.set(account.id, context);
-  store.log(`[browser] 打开账号 ${account.name} (${account.platform}) 独立浏览器配置`);
-  return context;
+  const launch = (async () => {
+    const context = await chromium.launchPersistentContext(userDataDir, {
+      executablePath,
+      headless: false,
+      locale: 'zh-CN',
+      viewport: { width: options.width || 1280, height: options.height || 860 },
+      args: ['--disable-blink-features=AutomationControlled', '--no-first-run', '--no-default-browser-check'],
+    });
+    activeContexts.set(account.id, context);
+    store.log(`[browser] 打开账号 ${account.name} (${account.platform}) 独立浏览器配置`);
+    return context;
+  })().finally(() => pendingLaunches.delete(account.id));
+  pendingLaunches.set(account.id, launch);
+  return launch;
 }
 
 async function hasLiveCookies(accountId) {
