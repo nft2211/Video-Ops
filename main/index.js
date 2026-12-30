@@ -80,6 +80,7 @@ function normalizeVideoPayload(payload, windowName = '') {
   }
   return {
     path: payload.filePath,
+    filePath: payload.filePath,
     name: path.basename(payload.filePath),
     title: payload.title || path.basename(payload.filePath, path.extname(payload.filePath)),
     description: payload.description || '',

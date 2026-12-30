@@ -11,7 +11,7 @@ module.exports = {
     const page = await c.openPage(context, this.uploadUrl);
     await c.ensureLogin(page, '微信视频号');
     await c.waitForAny(page, ['input[type="file"]', 'text=上传视频', 'text=点击上传'], 15000).catch(() => {});
-    await c.tryUpload(page, ['input[type="file"]'], payload.filePath);
+    await c.tryUpload(page, ['input[type="file"]'], payload.filePath || payload.path);
     await c.waitForEditor(page, ['input[placeholder*="标题"]', '[contenteditable="true"]'], 90000);
     await c.tryFill(page, ['input[placeholder*="标题"]', '[contenteditable="true"]'], payload.title);
     await c.tryFill(page, ['[contenteditable="true"]', 'textarea[placeholder*="描述"]'], c.buildDescription(payload));

@@ -145,15 +145,17 @@ async function tryClick(page, selectors, required = false) {
 }
 
 async function tryUpload(page, selectors, filePath) {
+  if (!filePath || typeof filePath !== 'string') throw new Error('未提供有效的视频文件路径');
   let lastError = null;
   const candidates = [...new Set([...selectors, 'input[type="file"]', 'input[accept*="video"]'])];
 
   // 1) 直接注入已存在的文件输入框（含隐藏的 input）
-  for (const selector of candidates) {
+  for (let i = 0; i < candidates.length; i++) {
+    const selector = candidates[i];
     try {
       const input = page.locator(selector).first();
-      await input.waitFor({ state: 'attached', timeout: 1500 });
-      await input.setInputFiles(filePath, { timeout: 5000 });
+      await input.waitFor({ state: 'attached', timeout: i === 0 ? 6000 : 1500 });
+      await input.setInputFiles(filePath, { timeout: 8000 });
       return selector;
     } catch (err) {
       lastError = err;
