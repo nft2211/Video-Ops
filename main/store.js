@@ -3,18 +3,69 @@ const path = require('path');
 const crypto = require('crypto');
 
 let dataDir = null;
+let userDataDir = null;
+
+function appConfigPath() {
+  return path.join(userDataDir, 'app-config.json');
+}
+
+function readAppConfig() {
+  try {
+    const raw = fs.readFileSync(appConfigPath(), 'utf8');
+    const data = JSON.parse(raw);
+    return data && typeof data === 'object' ? data : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function writeAppConfig(cfg) {
+  try {
+    fs.writeFileSync(appConfigPath(), JSON.stringify(cfg, null, 2), 'utf8');
+  } catch (err) {
+    throw new Error(`保存应用配置失败：${err.message}`);
+  }
+}
+
+function ensureDataDir(dir) {
+  for (const d of [dir, path.join(dir, 'profiles'), path.join(dir, 'logs')]) {
+    fs.mkdirSync(d, { recursive: true });
+  }
+}
 
 function init(app) {
-  const base = process.env.SVO_DATA_DIR || path.join(app.getPath('userData'), 'studio-data');
-  dataDir = base;
-  for (const dir of [dataDir, path.join(dataDir, 'profiles'), path.join(dataDir, 'logs')]) {
-    fs.mkdirSync(dir, { recursive: true });
+  userDataDir = app.getPath('userData');
+  const defaultDir = path.join(userDataDir, 'studio-data');
+  const cfg = readAppConfig();
+  const configured = process.env.SVO_DATA_DIR || (typeof cfg.dataDir === 'string' && cfg.dataDir.trim()) || defaultDir;
+  let target = path.resolve(configured);
+  try {
+    ensureDataDir(target);
+  } catch (_) {
+    target = defaultDir;
+    ensureDataDir(target);
   }
+  dataDir = target;
   return dataDir;
 }
 
 function getDataDir() {
   if (!dataDir) throw new Error('store.init() 尚未调用');
+  return dataDir;
+}
+
+function getDefaultDataDir() {
+  if (!userDataDir) throw new Error('store.init() 尚未调用');
+  return path.join(userDataDir, 'studio-data');
+}
+
+function setDataDir(dir) {
+  const target = path.resolve(String(dir || '').trim());
+  ensureDataDir(target);
+  dataDir = target;
+  const cfg = readAppConfig();
+  cfg.dataDir = target === getDefaultDataDir() ? '' : target;
+  writeAppConfig(cfg);
   return dataDir;
 }
 
@@ -124,6 +175,8 @@ function log(line) {
 module.exports = {
   init,
   getDataDir,
+  getDefaultDataDir,
+  setDataDir,
   file,
   readJSON,
   writeJSON,

@@ -64,12 +64,14 @@ function switchView(view) {
     assistant: ['AI 助理', '自动识别账号、生成运营日报、长期记忆与平台专家建议'],
     accounts: ['账号管理', '每个账号独立保存登录态，不用来回切换登录'],
     jobs: ['发布记录', '查看历次分发结果与失败原因'],
+    settings: ['设置', '配置本地数据目录与查看目录说明'],
   };
   $('view-title').textContent = titles[view][0];
   $('view-subtitle').textContent = titles[view][1];
   if (view === 'dashboard') drawTrend();
   if (view === 'single') renderSingle();
   if (view === 'assistant') renderAssistant();
+  if (view === 'settings') renderSettings();
 }
 
 async function loadAll() {
@@ -86,7 +88,8 @@ async function loadAll() {
   if (!state.experts.some((e) => e.id === state.expertId)) state.expertId = 'general';
   state.memory = memory;
   state.aiConfig = aiConfig;
-  $('app-version').textContent = `v${info.version} · 数据目录：${info.dataDir}`;
+  $('app-version').textContent = `v${info.version}`;
+  $('app-version').title = `数据目录：${info.dataDir}`;
   for (const acc of accounts) if (!state.selected.has(acc.id)) state.selected.add(acc.id);
   for (const id of Array.from(state.selected)) {
     if (!accounts.some((a) => a.id === id)) state.selected.delete(id);
@@ -99,7 +102,30 @@ async function loadAll() {
   renderJobs();
   renderAssistant();
   renderSingle();
+  renderSettings();
   if (state.creativeLoaded) renderCreative();
+}
+
+function renderSettings() {
+  const info = state.info || {};
+  if (!$('data-dir-input')) return;
+  $('data-dir-input').value = info.dataDir || '';
+  const isCustom = Boolean(info.dataDir && info.defaultDataDir && info.dataDir !== info.defaultDataDir);
+  $('data-dir-hint').innerHTML = `当前数据目录：<b>${escapeHtml(info.dataDir || '')}</b>（${isCustom ? '自定义' : '默认'}）<br />默认路径：${escapeHtml(info.defaultDataDir || '')}`;
+}
+
+async function applyDataDir(dir, migrate) {
+  const btn = $('btn-data-dir-save');
+  btn.disabled = true;
+  try {
+    const res = await bridge.dataDirSet({ dir, migrate });
+    toast(res.copied ? '数据目录已切换，现有数据已复制到新目录' : res.unchanged ? '数据目录没有变化' : '数据目录已切换');
+    await loadAll();
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 function renderCreativeFilter() {
@@ -878,6 +904,39 @@ async function runSingleWindows(windows) {
 function bindEvents() {
   document.querySelectorAll('.nav-item').forEach((b) => b.onclick = () => switchView(b.dataset.view));
   $('btn-open-data').onclick = () => bridge.openDataDir();
+
+  if ($('btn-data-dir-choose')) {
+    $('btn-data-dir-choose').onclick = async () => {
+      try {
+        const dir = await bridge.dataDirChoose();
+        if (dir) $('data-dir-input').value = dir;
+      } catch (e) { toast(e.message); }
+    };
+    $('btn-data-dir-save').onclick = () => {
+      const dir = $('data-dir-input').value.trim();
+      if (!dir) return toast('请先选择或填写数据目录');
+      applyDataDir(dir, $('data-dir-migrate').checked);
+    };
+    $('btn-data-dir-reset').onclick = () => {
+      const def = state.info?.defaultDataDir;
+      if (!def) return;
+      $('data-dir-input').value = def;
+      applyDataDir(def, $('data-dir-migrate').checked);
+    };
+    $('btn-data-dir-open').onclick = () => bridge.openDataDir();
+  }
+  $('btn-clear-single-log').onclick = () => {
+    const box = $('single-log');
+    box.textContent = '';
+    box.scrollTop = 0;
+    toast('已清除执行日志');
+  };
+  $('btn-clear-publish-log').onclick = () => {
+    const box = $('publish-log');
+    box.textContent = '';
+    box.scrollTop = 0;
+    toast('已清除执行日志');
+  };
 
   $('btn-add-account').onclick = async () => {
     const platform = $('new-platform').value;

@@ -205,6 +205,8 @@ function registerIpc() {
     name: 'Video Ops',
     version: app.getVersion(),
     dataDir: store.getDataDir(),
+    defaultDataDir: store.getDefaultDataDir(),
+    isCustomDataDir: store.getDataDir() !== store.getDefaultDataDir(),
     chromePath: browser.findChrome(),
     platforms: adapters.map((a) => ({ id: a.id, name: a.name, loginUrl: a.loginUrl })),
     experts: listExperts(),
@@ -446,6 +448,65 @@ function registerIpc() {
   });
 
   ipcMain.handle('logs:open', () => shell.openPath(store.getDataDir()));
+
+  ipcMain.handle('settings:dataDir:get', () => ({
+    dataDir: store.getDataDir(),
+    defaultDataDir: store.getDefaultDataDir(),
+    isCustom: store.getDataDir() !== store.getDefaultDataDir(),
+  }));
+
+  ipcMain.handle('settings:dataDir:choose', async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: '选择数据目录',
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    return result.canceled ? null : result.filePaths[0];
+  });
+
+  ipcMain.handle('settings:dataDir:set', async (_, { dir, migrate = true } = {}) => {
+    const raw = String(dir || '').trim();
+    if (!raw) throw new Error('请填写数据目录路径');
+    if (!path.isAbsolute(raw)) throw new Error('请填写完整的绝对路径，例如 D:\\VideoOpsData');
+    const target = path.resolve(raw);
+    const current = store.getDataDir();
+    const defaultDataDir = store.getDefaultDataDir();
+    const result = (copied, unchanged = false) => ({
+      dataDir: store.getDataDir(),
+      defaultDataDir,
+      isCustom: store.getDataDir() !== defaultDataDir,
+      copied,
+      unchanged,
+    });
+    if (target === current) return result(false, true);
+    try {
+      fs.mkdirSync(target, { recursive: true });
+      const probe = path.join(target, `.write-test-${process.pid}`);
+      fs.writeFileSync(probe, 'ok');
+      fs.unlinkSync(probe);
+    } catch (err) {
+      throw new Error(`目标目录不可用或不可写：${err.message}`);
+    }
+    const inside = (parent, child) => {
+      const rel = path.relative(parent, child);
+      return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel);
+    };
+    if (inside(target, current) || inside(current, target)) {
+      throw new Error('新目录不能位于当前数据目录内部，也不能包含当前数据目录');
+    }
+    let copied = false;
+    if (migrate) {
+      try {
+        fs.cpSync(current, target, { recursive: true, force: true, errorOnExist: false });
+        copied = true;
+      } catch (err) {
+        throw new Error(`复制现有数据失败（请先关闭正在使用的浏览器窗口后重试）：${err.message}`);
+      }
+    }
+    store.setDataDir(target);
+    store.log(`[settings] 数据目录已切换为 ${store.getDataDir()}（${copied ? '已复制现有数据' : '未复制旧数据'}）`);
+    return result(copied);
+  });
+
   ipcMain.handle('settings:set', (_, { chromePath }) => {
     const settings = store.readJSON('settings.json', {});
     settings.chromePath = chromePath;

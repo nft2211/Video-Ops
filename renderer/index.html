@@ -26,6 +26,7 @@
         <button class="nav-item" data-view="assistant"><span class="nav-ico">✧</span>AI 助理</button>
         <button class="nav-item" data-view="accounts"><span class="nav-ico">◉</span>账号管理</button>
         <button class="nav-item" data-view="jobs"><span class="nav-ico">◷</span>发布记录</button>
+        <button class="nav-item" data-view="settings"><span class="nav-ico">⚙</span>设置</button>
       </nav>
 
       <div class="sidebar-bottom">
@@ -123,7 +124,13 @@
         </div>
 
         <div class="panel">
-          <div class="panel-head"><h2>执行进度</h2><span class="hint">各窗口并行执行，日志按窗口与账号实时输出</span></div>
+          <div class="panel-head">
+            <h2>执行进度</h2>
+            <div class="panel-head-right">
+              <span class="hint">各窗口并行执行，日志按窗口与账号实时输出</span>
+              <button class="mini-btn" id="btn-clear-single-log">清除日志</button>
+            </div>
+          </div>
           <div class="log-box" id="single-log">新增分发窗口并配置视频、平台与账号后，点「全部窗口同时发送」开始并行分发。</div>
         </div>
       </section>
@@ -159,7 +166,13 @@
           </div>
         </div>
         <div class="panel">
-          <div class="panel-head"><h2>执行进度</h2><span class="hint">每个账号使用独立浏览器配置，成功后可直接继续确认</span></div>
+          <div class="panel-head">
+            <h2>执行进度</h2>
+            <div class="panel-head-right">
+              <span class="hint">每个账号使用独立浏览器配置，成功后可直接继续确认</span>
+              <button class="mini-btn" id="btn-clear-publish-log">清除日志</button>
+            </div>
+          </div>
           <div class="log-box" id="publish-log">选择账号和视频后，点「一键全部发送」开始分发。</div>
         </div>
       </section>
@@ -276,6 +289,47 @@
         <div class="panel">
           <div class="panel-head"><h2>历史发布记录</h2><button class="btn ghost" id="btn-jobs-review">✧ 让助理复盘</button></div>
           <div id="jobs-list" class="jobs-list"></div>
+        </div>
+      </section>
+
+      <section class="view" id="view-settings">
+        <div class="panel">
+          <div class="panel-head">
+            <h2>数据目录</h2>
+            <span class="hint">账号、登录态、发布记录、运营数据与设置都保存在这个目录</span>
+          </div>
+          <label class="field">
+            <span>数据目录路径（完整绝对路径）</span>
+            <div class="file-row">
+              <input id="data-dir-input" type="text" placeholder="例如：D:\VideoOpsData" />
+              <button class="btn ghost" id="btn-data-dir-choose">选择文件夹</button>
+            </div>
+          </label>
+          <label class="silent-toggle" style="margin-top:12px">
+            <input type="checkbox" id="data-dir-migrate" checked /> 更换目录时，把现有数据（账号、登录态、发布记录、设置等）复制到新目录
+          </label>
+          <div class="hint data-dir-hint" id="data-dir-hint"></div>
+          <div class="ai-actions">
+            <button class="btn primary" id="btn-data-dir-save">保存并应用</button>
+            <button class="btn ghost" id="btn-data-dir-open">打开当前目录</button>
+            <button class="btn ghost" id="btn-data-dir-reset">恢复默认路径</button>
+          </div>
+          <div class="hint" style="margin-top:12px; line-height:1.7">
+            默认路径位于当前系统用户的 AppData 漫游目录（Windows 下为 <code>%APPDATA%\video-ops\studio-data</code>），一般无需修改；如果 C 盘空间紧张或想集中管理，可以改到其他磁盘目录。更换后立即生效并写入 <code>%APPDATA%\video-ops\app-config.json</code>，下次启动继续沿用；复制会连同每个账号的独立浏览器登录态（<code>profiles</code>，体积最大）一起迁移。
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>目录里都有什么</h2><span class="hint">全部为本机文件，不上传云端</span></div>
+          <ul class="plain-list">
+            <li><code>accounts.json</code>：已添加的账号列表与内容领域</li>
+            <li><code>profiles\</code>：每个账号独立的 Chrome 登录态目录（体积最大，删除后需重新登录）</li>
+            <li><code>jobs.json</code>：历史发布记录与每个账号的发布结果</li>
+            <li><code>metrics.json</code>：每日账号数据快照（粉丝、播放、获赞）</li>
+            <li><code>memory.json</code>：AI 助理的长期记忆</li>
+            <li><code>settings.json</code>：静默上传开关、模型增强（接口地址 / 模型 / API Key）等设置</li>
+            <li><code>creative-cache.json</code>：公开热点缓存</li>
+            <li><code>logs\</code>：按日期保存的运行日志</li>
+          </ul>
         </div>
       </section>
     </main>
