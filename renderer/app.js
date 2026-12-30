@@ -10,6 +10,12 @@ const state = {
   creativeStatus: null,
   creativeLoaded: false,
   creativeFilter: '',
+  experts: [],
+  expertId: 'general',
+  report: null,
+  chat: [],
+  memory: { decisions: [] },
+  aiConfig: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -50,22 +56,29 @@ function switchView(view) {
     dashboard: ['数据总览', '汇总所有平台与账号的核心数据，打开即看'],
     distribute: ['一键分发', '选好平台和账号，点一次全部发送'],
     creative: ['创意中心', '按已登录账号领域推送公开热点，并给出「怎么拍」'],
+    assistant: ['AI 助理', '自动识别账号、生成运营日报、长期记忆与平台专家建议'],
     accounts: ['账号管理', '每个账号独立保存登录态，不用来回切换登录'],
     jobs: ['发布记录', '查看历次分发结果与失败原因'],
   };
   $('view-title').textContent = titles[view][0];
   $('view-subtitle').textContent = titles[view][1];
   if (view === 'dashboard') drawTrend();
+  if (view === 'assistant') renderAssistant();
 }
 
 async function loadAll() {
-  const [info, accounts, metrics, jobs] = await Promise.all([
+  const [info, accounts, metrics, jobs, expertData, memory, aiConfig] = await Promise.all([
     bridge.appInfo(), bridge.accountsList(), bridge.metricsList(), bridge.jobsList(),
+    bridge.assistantExperts(), bridge.memoryList(), bridge.aiConfigGet(),
   ]);
   state.info = info;
   state.accounts = accounts;
   state.metrics = metrics.sort((a, b) => a.date.localeCompare(b.date));
   state.jobs = jobs;
+  state.experts = expertData.experts || [];
+  if (!state.experts.some((e) => e.id === state.expertId)) state.expertId = 'general';
+  state.memory = memory;
+  state.aiConfig = aiConfig;
   $('app-version').textContent = `v${info.version} · 数据目录：${info.dataDir}`;
   for (const acc of accounts) if (!state.selected.has(acc.id)) state.selected.add(acc.id);
   for (const id of Array.from(state.selected)) {
@@ -77,6 +90,7 @@ async function loadAll() {
   renderAccounts();
   renderPicker();
   renderJobs();
+  renderAssistant();
   if (state.creativeLoaded) renderCreative();
 }
 
@@ -383,6 +397,147 @@ function appendLog(text, cls = '') {
   box.scrollTop = box.scrollHeight;
 }
 
+function renderExperts() {
+  const box = $('expert-list');
+  if (!state.experts.length) return;
+  box.innerHTML = state.experts.map((e) => `<button class="expert-card ${e.id === state.expertId ? 'active' : ''}" data-expert="${e.id}">
+    <span class="expert-ico">${escapeHtml(e.icon)}</span>
+    <span class="expert-info"><b>${escapeHtml(e.name)}</b><span class="hint">${escapeHtml(e.specialty)}</span></span>
+  </button>`).join('');
+  box.querySelectorAll('[data-expert]').forEach((btn) => btn.onclick = async () => {
+    state.expertId = btn.dataset.expert;
+    renderExperts();
+    if (state.report) await generateReport(true);
+  });
+}
+
+function renderReport() {
+  const box = $('report-box');
+  const r = state.report;
+  if (!r) return;
+  const s = r.snapshot;
+  const levelText = { high: '高优先', mid: '中优先', low: '提示' };
+  const delta = (v) => v === null || v === undefined ? '—' : `${v >= 0 ? '+' : ''}${fmt(v)}`;
+  box.innerHTML = `
+    <div class="report-summary"><b>${escapeHtml(r.expert.name)}视角</b><p>${escapeHtml(r.summary)}</p></div>
+    <div class="report-kpis">
+      <div><span>识别账号</span><b>${s.totals.accounts}</b></div>
+      <div><span>总粉丝</span><b>${fmt(s.totals.followers)}</b></div>
+      <div><span>累计播放</span><b>${fmt(s.totals.totalPlays)}</b></div>
+      <div><span>发布成功 / 失败</span><b>${s.totals.publishSuccess} / ${s.totals.publishFailed}</b></div>
+    </div>
+    <div class="report-section"><h4>自动识别的账号</h4>
+      ${s.rows.length ? `<div class="table-wrap"><table><thead><tr><th>账号</th><th>平台 / 领域</th><th>粉丝</th><th>较上次</th><th>播放</th><th>近 7 天发布</th></tr></thead><tbody>
+      ${s.rows.map((row) => `<tr>
+        <td><b>${escapeHtml(row.name)}</b>${row.hasSession ? '' : ' <span class="issue-badge high">未登录</span>'}</td>
+        <td>${escapeHtml(row.platformName)}${row.niche ? ' · ' + escapeHtml(row.niche) : ''}</td>
+        <td>${row.hasData ? fmt(row.followers) : '<span class="hint">暂无数据</span>'}</td>
+        <td>${delta(row.deltaFollowers)}</td>
+        <td>${row.hasData ? fmt(row.totalPlays) : '—'}</td>
+        <td>${row.lastPublishedAt ? new Date(row.lastPublishedAt).toLocaleDateString('zh-CN') + (daysAgoLocal(row.lastPublishedAt, 7) ? '（近期）' : '（较久）') : '<span class="hint">未发布</span>'}</td>
+      </tr>`).join('')}
+      </tbody></table></div>` : '<div class="empty">尚未添加账号</div>'}
+    </div>
+    <div class="report-section"><h4>关键问题（${r.issues.length}）</h4>
+      ${r.issues.length ? r.issues.map((i) => `<div class="issue-item"><span class="issue-badge ${i.level}">${levelText[i.level]}</span><div><b>${escapeHtml(i.title)}</b><p class="hint">${escapeHtml(i.detail)}</p></div></div>`).join('') : '<div class="hint">暂未发现明显异常，保持当前节奏即可。</div>'}
+    </div>
+    <div class="report-section"><h4>下一步建议</h4>
+      ${r.actions.map((a, idx) => `<div class="action-item"><span class="action-no">${idx + 1}</span><div><b>${escapeHtml(a.title)}</b><p class="hint">${escapeHtml(a.detail)}</p></div></div>`).join('')}
+    </div>
+    ${r.decisionsUsed.length ? `<div class="report-section"><h4>已沿用的长期记忆</h4><ul class="plain-list">${r.decisionsUsed.map((d) => `<li>${escapeHtml(d.text)}</li>`).join('')}</ul></div>` : ''}
+    <details class="report-guard"><summary>合规硬约束（${r.constraints.length} 条）</summary><ul class="plain-list">${r.constraints.map((c) => `<li>${escapeHtml(c)}</li>`).join('')}</ul></details>
+    <p class="hint" style="margin-top:10px">${escapeHtml(r.dataNote)}</p>`;
+  $('report-meta').textContent = `生成于 ${new Date(r.generatedAt).toLocaleString('zh-CN', { hour12: false })} · 当前专家：${r.expert.name}`;
+}
+
+function daysAgoLocal(iso, days) {
+  const t = new Date(iso).getTime();
+  return Number.isFinite(t) && Date.now() - t <= days * 24 * 3600 * 1000;
+}
+
+function renderChat() {
+  const box = $('chat-box');
+  if (!state.chat.length) {
+    box.innerHTML = '<div class="empty">可以问「哪个账号表现最好」「下周发什么」「为什么有发布失败」，回答会带上当前专家视角与长期记忆。</div>';
+    return;
+  }
+  box.innerHTML = state.chat.map((m) => `<div class="chat-msg ${m.role}">
+    <div class="chat-bubble">${escapeHtml(m.text).replace(/\n/g, '<br>')}</div>
+    ${m.meta ? `<div class="chat-meta">${escapeHtml(m.meta)}</div>` : ''}
+  </div>`).join('');
+  box.scrollTop = box.scrollHeight;
+}
+
+function renderMemory() {
+  const box = $('memory-list');
+  const list = state.memory?.decisions || [];
+  if (!list.length) {
+    box.innerHTML = '<div class="empty">还没有长期记忆。把已定下的运营决定记下来，之后就不用反复交代。</div>';
+    return;
+  }
+  box.innerHTML = list.map((d) => `<div class="memory-item">
+    <span>${escapeHtml(d.text)}</span>
+    <button class="mini-btn danger" data-mem-del="${d.id}">删除</button>
+  </div>`).join('');
+  box.querySelectorAll('[data-mem-del]').forEach((btn) => btn.onclick = async () => {
+    state.memory = await bridge.memoryRemove(btn.dataset.memDel);
+    renderMemory();
+    toast('已移除该条记忆');
+    if (state.report) await generateReport(true);
+  });
+}
+
+function renderAiConfig() {
+  const cfg = state.aiConfig || {};
+  $('ai-endpoint').value = cfg.endpoint || '';
+  $('ai-model').value = cfg.model || '';
+  $('ai-key').value = '';
+  const active = Boolean(cfg.endpoint && cfg.model && cfg.hasKey);
+  $('ai-status').textContent = active ? `已接入自配模型：${cfg.model}（问答将使用该接口）` : '当前为纯本地规则引擎，不联网、不上传数据';
+  $('assistant-source').textContent = active ? `已接入模型 ${cfg.model} · 可随时清除` : '本地规则引擎 · 默认不联网';
+}
+
+function renderAssistant() {
+  renderExperts();
+  renderReport();
+  renderChat();
+  renderMemory();
+  renderAiConfig();
+}
+
+async function generateReport(quiet = false) {
+  const btn = $('btn-gen-report');
+  btn.disabled = true;
+  try {
+    state.report = await bridge.assistantReport(state.expertId);
+    renderReport();
+    if (!quiet) toast('运营日报已生成');
+  } catch (e) { toast(e.message); } finally { btn.disabled = false; }
+}
+
+async function askQuestion(question) {
+  const q = String(question || '').trim();
+  if (!q) return;
+  state.chat.push({ role: 'user', text: q });
+  renderChat();
+  const input = $('assistant-question');
+  input.value = '';
+  input.disabled = true;
+  $('btn-ask').disabled = true;
+  try {
+    const res = await bridge.assistantAsk(q, state.expertId);
+    const metaParts = [res.expert?.name, res.source === 'model' ? `模型 ${res.model}` : '本地分析'];
+    if (res.fallbackReason) metaParts.push(res.fallbackReason);
+    state.chat.push({ role: 'assistant', text: res.answer, meta: metaParts.filter(Boolean).join(' · ') });
+  } catch (e) {
+    state.chat.push({ role: 'assistant', text: `回答失败：${e.message}`, meta: '错误' });
+  } finally {
+    input.disabled = false;
+    $('btn-ask').disabled = false;
+    renderChat();
+  }
+}
+
 function bindEvents() {
   document.querySelectorAll('.nav-item').forEach((b) => b.onclick = () => switchView(b.dataset.view));
   $('btn-open-data').onclick = () => bridge.openDataDir();
@@ -499,6 +654,50 @@ function bindEvents() {
     $('metric-modal').classList.remove('show');
     toast('数据已保存');
     await loadAll();
+  };
+
+  $('btn-gen-report').onclick = () => generateReport();
+  $('btn-dashboard-report').onclick = () => { switchView('assistant'); generateReport(true); };
+  $('btn-jobs-review').onclick = () => { switchView('assistant'); askQuestion('复盘最近的发布记录与失败原因，并给出下一步建议'); };
+
+  $('btn-ask').onclick = () => askQuestion($('assistant-question').value);
+  $('assistant-question').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); askQuestion($('assistant-question').value); } };
+  document.querySelectorAll('[data-q]').forEach((btn) => btn.onclick = () => askQuestion(btn.dataset.q));
+  $('btn-chat-clear').onclick = () => { state.chat = []; renderChat(); };
+
+  $('btn-memory-add').onclick = async () => {
+    const input = $('memory-input');
+    const text = input.value.trim();
+    if (!text) return toast('请输入要记住的运营决定');
+    try {
+      state.memory = await bridge.memoryAdd(text);
+      input.value = '';
+      renderMemory();
+      toast('已写入长期记忆，日报与回答会自动沿用');
+      if (state.report) await generateReport(true);
+    } catch (e) { toast(e.message); }
+  };
+
+  $('btn-ai-save').onclick = async () => {
+    try {
+      state.aiConfig = await bridge.aiConfigSet({
+        endpoint: $('ai-endpoint').value.trim(),
+        model: $('ai-model').value.trim(),
+        apiKey: $('ai-key').value.trim(),
+      });
+      $('ai-key').value = '';
+      renderAiConfig();
+      toast('模型配置已保存到本机');
+    } catch (e) { toast(e.message); }
+  };
+
+  $('btn-ai-clear').onclick = async () => {
+    try {
+      state.aiConfig = await bridge.aiConfigSet({ clearKey: true });
+      $('ai-key').value = '';
+      renderAiConfig();
+      toast('已清除 API Key，恢复纯本地分析');
+    } catch (e) { toast(e.message); }
   };
 
   window.addEventListener('resize', () => { if ($('view-dashboard').classList.contains('active')) drawTrend(); });

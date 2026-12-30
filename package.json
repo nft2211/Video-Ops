@@ -1,7 +1,7 @@
 {
-  "name": "short-video-ops-assistant",
+  "name": "video-ops",
   "version": "1.0.0",
-  "description": "本地桌面端短视频运营助手：多账号管理、一键多平台分发、数据汇总",
+  "description": "Video Ops · 本地桌面端短视频运营助手：多账号管理、一键多平台分发、数据汇总、AI 助理",
   "main": "main/index.js",
   "author": "nft2211",
   "license": "MIT",
@@ -20,7 +20,7 @@
   },
   "build": {
     "appId": "com.local.shortvideoops.assistant",
-    "productName": "短视频运营助手",
+    "productName": "Video Ops",
     "directories": {
       "output": "release"
     },

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>短视频运营助手</title>
+  <title>Video Ops</title>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -13,8 +13,8 @@
       <div class="brand">
         <div class="brand-icon">▶</div>
         <div>
-          <div class="brand-title">短视频运营助手</div>
-          <div class="brand-sub">本地运行 · 无需服务器</div>
+        <div class="brand-title">Video Ops</div>
+        <div class="brand-sub">短视频运营助手 · 本地运行</div>
         </div>
       </div>
 
@@ -22,6 +22,7 @@
         <button class="nav-item active" data-view="dashboard"><span class="nav-ico">◫</span>数据总览</button>
         <button class="nav-item" data-view="distribute"><span class="nav-ico">➤</span>一键分发</button>
         <button class="nav-item" data-view="creative"><span class="nav-ico">✦</span>创意中心</button>
+        <button class="nav-item" data-view="assistant"><span class="nav-ico">✧</span>AI 助理</button>
         <button class="nav-item" data-view="accounts"><span class="nav-ico">◉</span>账号管理</button>
         <button class="nav-item" data-view="jobs"><span class="nav-ico">◷</span>发布记录</button>
       </nav>
@@ -41,6 +42,7 @@
         </div>
         <div class="top-actions">
           <button class="btn ghost" id="btn-refresh-metrics">↻ 刷新全部数据</button>
+          <button class="btn primary" id="btn-dashboard-report">✧ 生成运营日报</button>
         </div>
       </header>
 
@@ -123,6 +125,77 @@
         </div>
       </section>
 
+      <section class="view" id="view-assistant">
+        <div class="panel">
+          <div class="panel-head">
+            <h2>专家智能体库</h2>
+            <span class="hint">按平台 / 场景切换视角，所有专家共享同一套合规硬约束</span>
+          </div>
+          <div id="expert-list" class="expert-grid"></div>
+        </div>
+
+        <div class="two-col">
+          <div class="panel">
+            <div class="panel-head">
+              <h2>运营日报</h2>
+              <button class="btn primary" id="btn-gen-report">✧ 生成运营日报</button>
+            </div>
+            <div class="hint" id="report-meta" style="margin-bottom:12px">自动识别每个账号、汇总最新数据、定位关键问题并给出下一步建议</div>
+            <div id="report-box" class="report-box"><div class="empty">点「生成运营日报」，基于本机账号数据、发布记录与长期记忆生成诊断报告。</div></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>和助理讨论</h2>
+              <span class="hint" id="assistant-source">本地规则引擎 · 默认不联网</span>
+            </div>
+            <div id="chat-box" class="chat-box"><div class="empty">可以问「哪个账号表现最好」「下周发什么」「为什么有发布失败」，回答会带上当前专家视角与长期记忆。</div></div>
+            <div class="chat-input-row">
+              <input id="assistant-question" type="text" placeholder="输入运营问题，例如：分析现状并给出本周优先级" />
+              <button class="btn primary" id="btn-ask">发送</button>
+            </div>
+            <div class="quick-questions">
+              <button class="mini-btn" data-q="分析各账号现状，给出最优先的 3 件事">诊断现状</button>
+              <button class="mini-btn" data-q="根据公开热点和账号领域，下周发什么？">选题建议</button>
+              <button class="mini-btn" data-q="复盘最近的发布记录与失败原因">发布复盘</button>
+              <button class="mini-btn" data-q="有哪些合规红线和需要注意的风险？">合规红线</button>
+              <button class="mini-btn" id="btn-chat-clear">清空对话</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="panel">
+            <div class="panel-head">
+              <h2>长期记忆</h2>
+              <span class="hint">记住已定下的运营决定，日报与回答自动沿用</span>
+            </div>
+            <div class="memory-add-row">
+              <input id="memory-input" type="text" placeholder="例如：主号每周二发实测，周五发避坑清单" />
+              <button class="btn primary" id="btn-memory-add">记住这条</button>
+            </div>
+            <div id="memory-list" class="memory-list"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>模型增强（可选）</h2>
+              <span class="hint">默认纯本地分析；仅当你主动填写配置后才会调用自配接口</span>
+            </div>
+            <div class="form-grid">
+              <label class="field full"><span>OpenAI 兼容接口地址（Base URL）</span><input id="ai-endpoint" type="text" placeholder="https://api.example.com/v1" /></label>
+              <label class="field"><span>模型名</span><input id="ai-model" type="text" placeholder="例如：gpt-4o-mini" /></label>
+              <label class="field"><span>API Key（仅保存在本机 settings.json）</span><input id="ai-key" type="text" placeholder="留空表示保持原 Key" /></label>
+            </div>
+            <div class="ai-actions">
+              <button class="btn primary" id="btn-ai-save">保存配置</button>
+              <button class="btn ghost" id="btn-ai-clear">清除 Key</button>
+              <span class="hint" id="ai-status"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section class="view" id="view-accounts">
         <div class="panel">
           <div class="panel-head"><h2>添加账号</h2><span class="hint">每个账号独立登录一次，分发 / 数据 / 创意中心共用该登录态，无需在各板块重复登录</span></div>
@@ -138,7 +211,7 @@
 
       <section class="view" id="view-jobs">
         <div class="panel">
-          <div class="panel-head"><h2>历史发布记录</h2><span class="hint">保存在本地 jobs.json</span></div>
+          <div class="panel-head"><h2>历史发布记录</h2><button class="btn ghost" id="btn-jobs-review">✧ 让助理复盘</button></div>
           <div id="jobs-list" class="jobs-list"></div>
         </div>
       </section>

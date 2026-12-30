@@ -6,6 +6,8 @@ const browser = require('./browser');
 const { adapters, byId } = require('./platforms');
 const { fetchPublicHotLists, SOURCES } = require('./sources/publicHot');
 const { buildIdea, rankAndSuggest } = require('./ideas');
+const { listExperts, recommendExperts } = require('./experts');
+const { generateReport, askAssistant } = require('./assistant');
 
 let mainWindow = null;
 
@@ -15,7 +17,7 @@ function createWindow() {
     height: 880,
     minWidth: 1080,
     minHeight: 700,
-    title: '短视频运营助手',
+    title: 'Video Ops',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -64,10 +66,13 @@ function notify(channel, payload) {
 
 function registerIpc() {
   ipcMain.handle('app:info', () => ({
+    name: 'Video Ops',
     version: app.getVersion(),
     dataDir: store.getDataDir(),
     chromePath: browser.findChrome(),
     platforms: adapters.map((a) => ({ id: a.id, name: a.name, loginUrl: a.loginUrl })),
+    experts: listExperts(),
+    aiConfigured: Boolean(store.getAiConfig().apiKey && store.getAiConfig().endpoint && store.getAiConfig().model),
   }));
 
   ipcMain.handle('accounts:list', () => {
@@ -313,5 +318,72 @@ function registerIpc() {
     settings.chromePath = chromePath;
     store.writeJSON('settings.json', settings);
     return { chromePath: browser.findChrome() };
+  });
+
+  function assistantContext(expertId) {
+    const accounts = store.getAccounts().map((a) => ({
+      ...a,
+      platformName: byId[a.platform]?.name || a.platform,
+      hasSession: store.hasProfileSession(a.id),
+    }));
+    const cache = store.getCreativeCache();
+    return {
+      expertId,
+      accounts,
+      metrics: store.getMetrics(),
+      jobs: store.getJobs(),
+      creative: cache?.items ? rankAndSuggest(cache.items, accounts) : [],
+      decisions: store.getMemory().decisions,
+      aiConfig: store.getAiConfig(),
+    };
+  }
+
+  ipcMain.handle('assistant:experts', () => {
+    const accounts = store.getAccounts();
+    return {
+      experts: listExperts(),
+      recommended: recommendExperts(accounts.map((a) => a.platform)),
+    };
+  });
+
+  ipcMain.handle('assistant:report', (_, { expertId } = {}) => generateReport(assistantContext(expertId)));
+
+  ipcMain.handle('assistant:ask', async (_, { question, expertId } = {}) => {
+    if (!String(question || '').trim()) throw new Error('请输入要问的问题');
+    return askAssistant(question, assistantContext(expertId));
+  });
+
+  ipcMain.handle('memory:list', () => store.getMemory());
+
+  ipcMain.handle('memory:add', (_, { text }) => {
+    const value = String(text || '').trim().slice(0, 300);
+    if (!value) throw new Error('请输入要记住的运营决定');
+    const memory = store.getMemory();
+    memory.decisions.unshift({ id: store.newId('mem'), text: value, createdAt: new Date().toISOString() });
+    store.saveMemory(memory);
+    return memory;
+  });
+
+  ipcMain.handle('memory:remove', (_, { id }) => {
+    const memory = store.getMemory();
+    memory.decisions = memory.decisions.filter((d) => d.id !== id);
+    store.saveMemory(memory);
+    return memory;
+  });
+
+  const maskAiConfig = (cfg) => ({ endpoint: cfg.endpoint || '', model: cfg.model || '', hasKey: Boolean(cfg.apiKey) });
+
+  ipcMain.handle('settings:ai:get', () => maskAiConfig(store.getAiConfig()));
+
+  ipcMain.handle('settings:ai:set', (_, input = {}) => {
+    const prev = store.getAiConfig();
+    const endpoint = String(input.endpoint ?? prev.endpoint ?? '').trim();
+    const model = String(input.model ?? prev.model ?? '').trim();
+    const apiKey = String(input.apiKey ?? prev.apiKey ?? '').trim();
+    if (endpoint && !/^https?:\/\//.test(endpoint)) throw new Error('接口地址需以 http:// 或 https:// 开头');
+    const next = input.clearKey ? { endpoint, model, apiKey: '' } : { endpoint, model, apiKey };
+    store.saveAiConfig(next);
+    store.log(`[settings] 更新 AI 模型配置 endpoint=${endpoint || '(未设置)'} model=${model || '(未设置)'} hasKey=${Boolean(apiKey)}`);
+    return maskAiConfig(next);
   });
 }

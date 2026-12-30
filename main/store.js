@@ -75,6 +75,26 @@ function saveJobs(jobs) {
   writeJSON('jobs.json', jobs);
 }
 
+function getMemory() {
+  const data = readJSON('memory.json', { decisions: [] });
+  return { decisions: Array.isArray(data.decisions) ? data.decisions : [] };
+}
+
+function saveMemory(memory) {
+  writeJSON('memory.json', { decisions: memory.decisions || [] });
+}
+
+function getAiConfig() {
+  return readJSON('settings.json', {}).ai || {};
+}
+
+function saveAiConfig(ai) {
+  const settings = readJSON('settings.json', {});
+  settings.ai = ai || {};
+  writeJSON('settings.json', settings);
+  return settings.ai;
+}
+
 function profileDir(accountId) {
   const dir = path.join(getDataDir(), 'profiles', accountId);
   fs.mkdirSync(dir, { recursive: true });
@@ -116,6 +136,10 @@ module.exports = {
   saveCreativeCache,
   getJobs,
   saveJobs,
+  getMemory,
+  saveMemory,
+  getAiConfig,
+  saveAiConfig,
   profileDir,
   hasProfileSession,
   log,
